@@ -451,7 +451,7 @@ class AppController extends ChangeNotifier {
   }) {
     final engine = _engine;
     if (engine is VpnGateClient) {
-      return (engine as VpnGateClient).listVpnGate(
+      final result = (engine as VpnGateClient).listVpnGate(
         countryCode: countryCode,
         unknownCountry: unknownCountry,
         offset: offset,
@@ -460,6 +460,23 @@ class AppController extends ChangeNotifier {
         statusOnly: statusOnly,
         sort: sort,
       );
+      // Only editor-sized pages seed the re-entry cache. Status probes and
+      // one-row summary lookups must not replace the visible list.
+      if (!statusOnly && limit == 50) {
+        unawaited(
+          result.then((directory) {
+            _vpnGateDirectoryCache = directory;
+            _vpnGateDirectoryQuery = (
+              favoritesOnly: favoritesOnly,
+              countryCode: countryCode,
+              unknownCountry: unknownCountry,
+              sort: sort,
+              offset: offset,
+            );
+          }, onError: (Object _) {}),
+        );
+      }
+      return result;
     }
     return Future.error(
       const EngineException(
@@ -745,6 +762,50 @@ class AppController extends ChangeNotifier {
   bool _zeroTrustCleanupFailed = false;
   ThemePreference themePreference = ThemePreference.system;
   LocalePreference localePreference = LocalePreference.system;
+
+  /// VPN Gate directory filters as the user last left them. Persisted in
+  /// SharedPreferences (vpn_gate_country / vpn_gate_sort /
+  /// vpn_gate_favorites_only) so leaving the chain page or restarting the
+  /// app restores the same server list instead of resetting to all
+  /// countries in tested order. The directory data itself stays in the
+  /// Engine's disk cache; only the filter choices live here.
+  String vpnGateCountry = 'ALL';
+  VpnGateSort vpnGateSort = VpnGateSort.status;
+  bool vpnGateFavoritesOnly = false;
+
+  /// The most recent editor-sized directory page, kept so re-entering the
+  /// VPN Gate editor can show the previous list immediately while a fresh
+  /// query runs. Keyed by the exact query that produced it.
+  VpnGateDirectory? _vpnGateDirectoryCache;
+  ({
+    bool favoritesOnly,
+    String? countryCode,
+    bool unknownCountry,
+    VpnGateSort sort,
+    int offset,
+  })?
+  _vpnGateDirectoryQuery;
+
+  /// The cached directory page for an identical query, if one was loaded.
+  VpnGateDirectory? cachedVpnGateDirectory({
+    String? countryCode,
+    bool unknownCountry = false,
+    int offset = 0,
+    bool favoritesOnly = false,
+    VpnGateSort sort = VpnGateSort.status,
+  }) {
+    final query = _vpnGateDirectoryQuery;
+    if (query == null ||
+        query.favoritesOnly != favoritesOnly ||
+        query.countryCode != countryCode ||
+        query.unknownCountry != unknownCountry ||
+        query.sort != sort ||
+        query.offset != offset) {
+      return null;
+    }
+    return _vpnGateDirectoryCache;
+  }
+
   AppSection section = AppSection.home;
   EngineSnapshot _snapshot = const EngineSnapshot();
   EngineSnapshot get snapshot => _snapshot;
@@ -1137,6 +1198,16 @@ class AppController extends ChangeNotifier {
       _preferences?.getString('locale'),
       LocalePreference.system,
     );
+    vpnGateCountry = _normalizedVpnGateCountry(
+      _preferences?.getString('vpn_gate_country'),
+    );
+    vpnGateSort = _enumByName(
+      VpnGateSort.values,
+      _preferences?.getString('vpn_gate_sort'),
+      VpnGateSort.status,
+    );
+    vpnGateFavoritesOnly =
+        _preferences?.getBool('vpn_gate_favorites_only') ?? false;
     final startupEngine = _engine;
     final progressiveStartup =
         defaultTargetPlatform == TargetPlatform.linux &&
@@ -3030,6 +3101,13 @@ class AppController extends ChangeNotifier {
           recentsSettingsError = false;
           themePreference = ThemePreference.system;
           localePreference = LocalePreference.system;
+          // preferences.clear() above already removed the vpn_gate_* keys;
+          // reset the in-memory copies and the directory seed with them.
+          vpnGateCountry = 'ALL';
+          vpnGateSort = VpnGateSort.status;
+          vpnGateFavoritesOnly = false;
+          _vpnGateDirectoryCache = null;
+          _vpnGateDirectoryQuery = null;
           section = AppSection.home;
           snapshot = const EngineSnapshot();
           sharedNetwork = UsqueProfile.defaultProfile();
@@ -3358,6 +3436,37 @@ class AppController extends ChangeNotifier {
     updateChecksEnabled = value;
     _notifyListeners();
     await _preferences?.setBool('update_checks_enabled', value);
+  }
+
+  /// A persisted country the directory no longer lists stays selectable in
+  /// the filter field, but a malformed stored value falls back to all
+  /// countries instead of querying for a code that cannot exist.
+  static String _normalizedVpnGateCountry(String? value) {
+    final country = value?.trim().toUpperCase() ?? '';
+    if (country == 'ALL' ||
+        country == 'UNKNOWN' ||
+        RegExp(r'^[A-Z]{2}$').hasMatch(country)) {
+      return country;
+    }
+    return 'ALL';
+  }
+
+  // The editor owns the visible filter state and rebuilds itself; these
+  // setters only record the choice so the next mount (or app start) seeds
+  // from it, so they deliberately do not notify listeners.
+  Future<void> setVpnGateCountry(String value) async {
+    vpnGateCountry = _normalizedVpnGateCountry(value);
+    await _preferences?.setString('vpn_gate_country', vpnGateCountry);
+  }
+
+  Future<void> setVpnGateSort(VpnGateSort value) async {
+    vpnGateSort = value;
+    await _preferences?.setString('vpn_gate_sort', value.name);
+  }
+
+  Future<void> setVpnGateFavoritesOnly(bool value) async {
+    vpnGateFavoritesOnly = value;
+    await _preferences?.setBool('vpn_gate_favorites_only', value);
   }
 
   Object? _perAppSaveToken;

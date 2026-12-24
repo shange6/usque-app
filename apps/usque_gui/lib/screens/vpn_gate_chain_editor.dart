@@ -175,6 +175,7 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
         widget.initialDraft ??
         _baseline.copyWith(enabled: widget.initialEnabled);
     _draftServer = widget.initialServer;
+    _restoreFilters();
     _controller.addListener(_settingsChanged);
     unawaited(_load(refreshIfOld: true));
     _hourly = Timer.periodic(const Duration(hours: 1), (_) {
@@ -194,6 +195,28 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
         unawaited(_pollRefresh());
       }
     });
+  }
+
+  /// Seeds the filters from the persisted choices so the first query after
+  /// re-entering this page (or restarting the app) already matches the list
+  /// the user last saw. A cached page for the same query fills the list
+  /// until that query returns.
+  void _restoreFilters() {
+    _country = _controller.vpnGateCountry;
+    _sort = _controller.vpnGateSort;
+    _favoritesOnly = _controller.vpnGateFavoritesOnly;
+    _offset = 0;
+    _directory =
+        _controller.cachedVpnGateDirectory(
+          favoritesOnly: _favoritesOnly,
+          countryCode: _country == 'ALL' || _country == 'UNKNOWN'
+              ? null
+              : _country,
+          unknownCountry: _country == 'UNKNOWN',
+          offset: _offset,
+          sort: _sort,
+        ) ??
+        const VpnGateDirectory();
   }
 
   void _settingsChanged() {
@@ -222,6 +245,7 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
     _controller.addListener(_settingsChanged);
     _baseline = _stored;
     _updateDraft(_baseline, null);
+    _restoreFilters();
     unawaited(_load(refreshIfOld: true));
   }
 
@@ -864,6 +888,10 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
                       _country = 'ALL';
                       _offset = 0;
                     });
+                    // Persist immediately, including the country reset, so
+                    // the restored list matches what is on screen now.
+                    unawaited(_controller.setVpnGateFavoritesOnly(favorites));
+                    unawaited(_controller.setVpnGateCountry('ALL'));
                     unawaited(_load());
                   },
                   onCountryChanged: _saving
@@ -873,6 +901,7 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
                             _country = country;
                             _offset = 0;
                           });
+                          unawaited(_controller.setVpnGateCountry(country));
                           unawaited(_load());
                         },
                   sort: _sort,
@@ -883,6 +912,7 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
                             _sort = sort;
                             _offset = 0;
                           });
+                          unawaited(_controller.setVpnGateSort(sort));
                           unawaited(_load());
                         },
                 ),
