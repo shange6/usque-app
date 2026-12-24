@@ -1,0 +1,214 @@
+name: Windows x64 local-probe build (MSI + portable)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows-x64:
+    name: Windows x64-v2 local-probe package
+    runs-on: windows-2025
+    timeout-minutes: 360
+    env:
+      FLUTTER_VERSION: "3.44.7"
+      FLUTTER_COMMIT: "84fc5cbb223bc12f83d65b647ff8a56caf779ffd"
+      APP_VERSION: "0.4.0"
+      BUILD_LABEL: "vpngate-local-probe"
+
+    steps:
+      - name: Checkout branch with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install pinned Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12.10"
+
+      - name: Verify vendored native sources
+        run: python tool/check_openvpn_sources.py
+
+      - name: Install Java for Android SDK tooling
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Flutter from pinned commit
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = "Stop"
+          $flutter = Join-Path $env:RUNNER_TEMP "flutter"
+          git init $flutter
+          git -C $flutter remote add origin https://github.com/flutter/flutter.git
+          $tagRef = "refs/tags/$($env:FLUTTER_VERSION)"
+          $refspec = "$($tagRef):$($tagRef)"
+          git -C $flutter fetch --depth 1 origin $refspec
+          git -C $flutter checkout --detach $tagRef
+          if ((git -C $flutter rev-parse HEAD) -ne $env:FLUTTER_COMMIT) {
+            throw "Flutter revision mismatch."
+          }
+          (Join-Path $flutter "bin") | Out-File -FilePath $env:GITHUB_PATH -Append
+          "USQUE_FLUTTER_ROOT=$flutter" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = "Stop"
+          rustup toolchain install 1.97.1 --profile minimal --component clippy,rustfmt
+          rustup default 1.97.1
+          rustup target add x86_64-pc-windows-msvc
+
+      - name: Install pinned Android SDK CMake
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = "Stop"
+          $androidSdk = if (-not [string]::IsNullOrWhiteSpace($env:ANDROID_SDK_ROOT)) {
+            $env:ANDROID_SDK_ROOT
+          } else {
+            $env:ANDROID_HOME
+          }
+          if ([string]::IsNullOrWhiteSpace($androidSdk)) {
+            throw "Android SDK root is unavailable."
+          }
+          $sdkManager = Join-Path $androidSdk "cmdline-tools\latest\bin\sdkmanager.bat"
+          & $sdkManager "cmake;3.22.1"
+
+      - name: Create ignored local SDK configuration
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = "Stop"
+          $androidSdk = $env:ANDROID_SDK_ROOT
+          if ([string]::IsNullOrWhiteSpace($androidSdk)) { $androidSdk = $env:ANDROID_HOME }
+          $escape = {
+            param([string]$Value)
+            $Value.Replace("\", "\\").Replace(":", "\:")
+          }
+          $properties = @(
+            "sdk.dir=$(& $escape $androidSdk)"
+            "flutter.sdk=$(& $escape $env:USQUE_FLUTTER_ROOT)"
+          )
+          Set-Content apps/usque_gui/android/local.properties $properties -Encoding utf8NoBOM
+
+      - name: Build Windows Rust engine and Agent
+        shell: pwsh
+        run: ./tool/build_windows_rust_release.ps1 -Variant "x64-v2"
+
+      - name: Restore verified patched Flutter Windows engine
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.USQUE_ENGINE_TOKEN }}
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = "Stop"
+          python tool/flutter_windows_engine.py verify-framework "$env:USQUE_FLUTTER_ROOT"
+          if ($LASTEXITCODE -ne 0) { throw "Flutter framework and engine recipe differ." }
+          $engineDirectory = Join-Path $env:RUNNER_TEMP ("engine-package-" + [Guid]::NewGuid().ToString("N"))
+          $restoreText = python tool/flutter_windows_release_engine.py restore `
+            --architecture "x64" --destination $engineDirectory --commit "$env:GITHUB_SHA" 2>&1
+          if ($LASTEXITCODE -ne 0) {
+            $restoreError = $restoreText -join "`n"
+            throw "Trusted Windows engine restore failed (do not fall back to a 40 GiB source build on a hosted runner): $restoreError"
+          }
+          $restore = ($restoreText -join "`n") | ConvertFrom-Json
+          "Reused verified engine: artifact $($restore.artifact_id), producer run $($restore.producer_run_id)" |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          "USQUE_FLUTTER_ENGINE_ROOT=$engineDirectory" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build Flutter Windows Release
+        working-directory: apps/usque_gui
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = "Stop"
+          $engineSource = Join-Path $env:USQUE_FLUTTER_ENGINE_ROOT "flutter/engine/src"
+          $engineRecipe = Get-Content ../../tool/flutter_windows_engine_manifest.json -Raw | ConvertFrom-Json
+          $localEngine = $engineRecipe.architectures.x64
+          $engineArguments = @("--local-engine-src-path=$engineSource", "--local-engine=$localEngine", "--local-engine-host=$localEngine")
+          flutter --suppress-analytics @engineArguments pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { throw "Flutter dependency resolution failed." }
+          & ../../tool/prepare_windows_plugin_junctions.ps1 -FlutterProject .
+          flutter --suppress-analytics @engineArguments build windows --release --no-pub
+          if ($LASTEXITCODE -ne 0) { throw "Flutter Windows build failed." }
+
+      - name: Stage portable payload and create portable zip
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = "Stop"
+          $artifacts = Join-Path $env:RUNNER_TEMP "usque-release-artifacts"
+          New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
+          $payload = Join-Path $env:RUNNER_TEMP "usque-portable-payload"
+          if (Test-Path -LiteralPath $payload) { Remove-Item -LiteralPath $payload -Recurse -Force }
+          Copy-Item -LiteralPath "apps/usque_gui/build/windows/x64/runner/Release" -Destination $payload -Recurse
+          $rustRelease = "target/x86_64-pc-windows-msvc/release"
+          foreach ($name in @("usque-engine.exe", "usque-agent.exe", "usque-uninstall.exe", "usque-update.exe")) {
+            Copy-Item -LiteralPath (Join-Path $rustRelease $name) -Destination $payload
+          }
+          Copy-Item -LiteralPath "third_party/wintun-0.14.1/wintun/bin/amd64/wintun.dll" -Destination $payload
+          $pdb = Get-ChildItem -LiteralPath $payload -Recurse -File -Filter "*.pdb" | Select-Object -First 1
+          if ($null -ne $pdb) { throw "Release payload contains a PDB: $($pdb.FullName)" }
+          $zipPath = Join-Path $artifacts "usque-v$($env:APP_VERSION)-windows-x64-v2-$($env:BUILD_LABEL)-portable.zip"
+          Compress-Archive -Path (Join-Path $payload "*") -DestinationPath $zipPath -CompressionLevel Optimal
+          "PORTABLE_ZIP=$zipPath" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "ARTIFACTS_DIR=$artifacts" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build self-signed MSI with local validation helper
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = "Stop"
+          & ./tool/build_windows_local_validation.ps1 `
+            -Variant "x64-v2" `
+            -Version $env:APP_VERSION `
+            -BuildLabel $env:BUILD_LABEL `
+            -OutputDirectory $env:ARTIFACTS_DIR
+          if ($LASTEXITCODE -ne 0) { throw "MSI packaging failed." }
+
+      - name: Write SHA256SUMS
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = "Stop"
+          $lines = Get-ChildItem -LiteralPath $env:ARTIFACTS_DIR -File |
+            Where-Object { $_.Name -ne "SHA256SUMS" } |
+            ForEach-Object {
+              $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$hash  $($_.Name)"
+            }
+          $lines | Set-Content -LiteralPath (Join-Path $env:ARTIFACTS_DIR "SHA256SUMS") -Encoding ascii
+          $lines
+
+      - name: Publish Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = "Stop"
+          $tag = "$($env:BUILD_LABEL)-$($env:GITHUB_RUN_NUMBER)"
+          $notes = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          @(
+            "Windows x64-v2 build of ``$($env:BUILD_LABEL)`` (``$($env:GITHUB_SHA)``).",
+            "",
+            "- ``.msi``: self-signed installer generated by ``tool/build_windows_local_validation.ps1``.",
+            "- ``-portable.zip``: unsigned portable build for quick testing.",
+            "- ``SHA256SUMS``: SHA-256 digests of both files.",
+            "",
+            "SmartScreen may warn about an unknown publisher. Verify the SHA-256 digest before running.",
+            "This is a local development build, not an official release."
+          ) | Set-Content -LiteralPath $notes -Encoding utf8
+          $files = @(Get-ChildItem -LiteralPath $env:ARTIFACTS_DIR -File | Select-Object -ExpandProperty FullName)
+          & gh release create $tag --repo "$env:GITHUB_REPOSITORY" `
+            --title "Usque v$($env:APP_VERSION) Windows x64 ($($env:BUILD_LABEL))" `
+            --notes-file $notes --prerelease @files
+          if ($LASTEXITCODE -ne 0) { throw "GitHub Release creation failed." }
+          & gh release view $tag --repo "$env:GITHUB_REPOSITORY" --json url,assets
