@@ -360,6 +360,7 @@ mod tests {
                 vpn_https_ms: https_ms,
                 scheduled_probe: None,
                 sweep_probe: None,
+                local_probe: None,
                 in_pool: true,
             }),
             favorite: None,

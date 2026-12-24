@@ -281,6 +281,47 @@ impl CatalogueStore {
         summary.protocol = NodeProtocol::of(profile.protocol);
         Ok((summary, profile))
     }
+    /// Caches a downloaded configuration object without creating a selection
+    /// or favorite reference. Local probing fetches many configurations;
+    /// unreferenced objects are reclaimed by the usual object sweep.
+    pub(super) fn cache_config_object(&self, wire: &WireServer) -> Result<(), DirectoryError> {
+        let _guard = STORE_WRITE.lock().unwrap_or_else(|e| e.into_inner());
+        validate_server(wire)?;
+        atomic_json(
+            &self.object_path(&wire.openvpn_config_sha256),
+            &ConfigObject {
+                base64: wire.openvpn_config_base64.clone(),
+            },
+        )
+    }
+    /// Resolves a configuration already on this device: a favorite, prepared
+    /// or selected snapshot first, then a previously cached config object
+    /// joined with the pool metadata. No download happens here.
+    pub fn cached_probe_profile(
+        &self,
+        selection: &Selection,
+    ) -> Option<(ServerSummary, PreparedProfile)> {
+        if let Ok(node) = self.local_node(selection)
+            && let Ok(resolved) = self.validate_node(&node)
+        {
+            return Some(resolved);
+        }
+        let (pool, _, _, _) = self.load_pool().ok().flatten()?;
+        let node = pool.selected(selection).ok()?;
+        let bytes = bounded_read(
+            &self.object_path(&selection.config_sha256),
+            MAX_CONFIG_JSON_BYTES,
+        )
+        .ok()?;
+        let object: ConfigObject = serde_json::from_slice(&bytes).ok()?;
+        let mut wire = node.wire.clone();
+        wire.openvpn_config_base64 = object.base64;
+        let (mut summary, content) = validate_server(&wire).ok()?;
+        let profile = prepare_profile(&content, summary.ip).ok()?;
+        summary.pool = node.summary().ok().and_then(|s| s.pool);
+        summary.protocol = NodeProtocol::of(profile.protocol);
+        Some((summary, profile))
+    }
     fn stage_configuration_at(
         &self,
         mut summary: ServerSummary,
@@ -623,6 +664,9 @@ impl CatalogueStore {
             }
         }
         list.favorite_count = favorites.entries.len();
+        // Local tunnel tests merge before ordering so the status and latency
+        // sorts already reflect this device's own results.
+        self.apply_local_probes(&mut list.servers);
         if query.favorites_only {
             list.servers.sort_by(|a, b| {
                 b.favorite

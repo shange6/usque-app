@@ -129,6 +129,65 @@ impl DirectoryDownloader {
         });
         result
     }
+    /// Resolves one node's configuration for a local tunnel test. Local
+    /// snapshots and cached objects win; otherwise the pinned pool
+    /// configuration is downloaded through the same validated route as node
+    /// preparation and cached as an unreferenced object. Unlike preparation
+    /// this creates no draft, favorite, or selection reference.
+    pub async fn probe_profile(
+        &self,
+        selection: &Selection,
+        primary: Arc<dyn CatalogueHttp>,
+        warp: &dyn WarpCatalogueSource,
+        cancel: &CancellationToken,
+    ) -> Result<(ServerSummary, PreparedProfile), DirectoryError> {
+        if let Some(resolved) = self.store.cached_probe_profile(selection) {
+            return Ok(resolved);
+        }
+        let (pool, _, _, mut skip_raw) = self
+            .store
+            .load_pool()?
+            .ok_or(DirectoryError::StaleSelection)?;
+        let node = pool.selected(selection)?.clone();
+        if node.summary()?.unsupported_reason.is_some() {
+            return Err(DirectoryError::UnsupportedProfile);
+        }
+        let validate = |bytes: &[u8]| node.configuration(bytes);
+        // Quiet fetches: probing must not move the directory refresh
+        // progress the GUI is polling for another job.
+        let mut result = self
+            .resource_quiet(
+                primary.as_ref(),
+                Some((&pool.index.data_commit, node.config_path())),
+                (false, &mut skip_raw),
+                cancel,
+                &validate,
+            )
+            .await?;
+        if result.is_none() {
+            let source = tokio::time::timeout(Duration::from_secs(30), warp.open(cancel))
+                .await
+                .map_err(|_| DirectoryError::Timeout)
+                .and_then(|r| r)?;
+            let retry = self
+                .resource_quiet(
+                    source.as_ref(),
+                    Some((&pool.index.data_commit, node.config_path())),
+                    (true, &mut skip_raw),
+                    cancel,
+                    &validate,
+                )
+                .await;
+            source.close().await;
+            result = retry?;
+        }
+        let ((summary, wire), _) = result.ok_or(DirectoryError::Unavailable)?;
+        self.store.cache_config_object(&wire)?;
+        let (_, content) = validate_server(&wire)?;
+        let profile = prepare_profile(&content, summary.ip)
+            .map_err(|_| DirectoryError::UnsupportedProfile)?;
+        Ok((summary, profile))
+    }
     async fn prepare_node(
         &self,
         selection: &Selection,
@@ -290,6 +349,33 @@ impl DirectoryDownloader {
         cancel: &CancellationToken,
         validate: &F,
     ) -> Result<Option<(T, String)>, DirectoryError> {
+        self.resource_inner(http, pinned, route, cancel, validate, false)
+            .await
+    }
+    async fn resource_quiet<T: Send, F: Fn(&[u8]) -> Result<T, DirectoryError> + Sync>(
+        &self,
+        http: &dyn CatalogueHttp,
+        pinned: Option<(&str, &str)>,
+        route: (bool, &mut bool),
+        cancel: &CancellationToken,
+        validate: &F,
+    ) -> Result<Option<(T, String)>, DirectoryError> {
+        self.resource_inner(http, pinned, route, cancel, validate, true)
+            .await
+    }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the quiet flag only suppresses refresh-progress publication"
+    )]
+    async fn resource_inner<T: Send, F: Fn(&[u8]) -> Result<T, DirectoryError> + Sync>(
+        &self,
+        http: &dyn CatalogueHttp,
+        pinned: Option<(&str, &str)>,
+        route: (bool, &mut bool),
+        cancel: &CancellationToken,
+        validate: &F,
+        quiet: bool,
+    ) -> Result<Option<(T, String)>, DirectoryError> {
         let (through_warp, skip_raw) = route;
         let raw = pinned.map(|(sha,path)| format!("https://raw.githubusercontent.com/GeorgeXie2333/vpngate-list-mirror/{sha}/{path}")).unwrap_or_else(|| RAW_URL.into());
         let raw_stage = if through_warp {
@@ -298,7 +384,9 @@ impl DirectoryDownloader {
             DownloadStage::PrimaryRaw
         };
         if !*skip_raw {
-            self.set_stage(raw_stage);
+            if !quiet {
+                self.set_stage(raw_stage);
+            }
             match fetch(http, &raw, cancel, validate).await {
                 Ok(data) => return Ok(Some((data, raw))),
                 Err(DirectoryError::Cancelled) => return Err(DirectoryError::Cancelled),
@@ -306,7 +394,9 @@ impl DirectoryDownloader {
                     if error == DirectoryError::Timeout {
                         *skip_raw = true;
                     }
-                    self.failure(raw_stage, Some(raw), &error);
+                    if !quiet {
+                        self.failure(raw_stage, Some(raw), &error);
+                    }
                 }
             }
         }
@@ -315,7 +405,9 @@ impl DirectoryDownloader {
         } else {
             DownloadStage::PrimaryCdn
         };
-        self.set_stage(stage);
+        if !quiet {
+            self.set_stage(stage);
+        }
         let race_cancel = cancel.child_token();
         let mut pending = FuturesUnordered::new();
         for host in CDN_HOSTS {
@@ -337,7 +429,11 @@ impl DirectoryDownloader {
                     return Ok(Some((value, url)));
                 }
                 Err(DirectoryError::Cancelled) => return Err(DirectoryError::Cancelled),
-                Err(error) => self.failure(stage, Some(url), &error),
+                Err(error) => {
+                    if !quiet {
+                        self.failure(stage, Some(url), &error);
+                    }
+                }
             }
         }
         Ok(None)

@@ -2,11 +2,16 @@
 //! configuration bytes remain in the engine; UI responses contain metadata.
 mod download;
 mod favorites;
+pub mod local_probe;
 mod pool;
 mod probe;
 mod profile;
 mod transfer;
 pub use favorites::{FavoriteMetadata, NodeAction, NodeProgress, NodeRequest};
+pub use local_probe::{
+    LOCAL_PROBE_CONCURRENCY, LOCAL_PROBE_MAX_TESTED, LOCAL_PROBE_TARGET, LocalProbeOutcome,
+    LocalProbeProgress, LocalProbeRun, run_local_probe,
+};
 pub use pool::{MAX_CONFIG_JSON_BYTES, MAX_INDEX_BYTES, PoolCatalogue, PoolIndex, PoolMetadata};
 pub use probe::{ListSort, VpnProbeResult, VpnProbeStatus};
 #[cfg(test)]

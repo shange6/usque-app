@@ -651,6 +651,7 @@ Map<String, Object?> _decodeVpnGate(_ProtoReader reader, String kind) {
       11: ('vpn_https_ms', 'u'),
       12: ('scheduled_probe', 'probe'),
       13: ('sweep_probe', 'probe'),
+      14: ('local_probe', 'probe'),
     },
     'probe': {
       1: ('status', 's'),
@@ -707,6 +708,18 @@ Map<String, Object?> _decodeVpnGate(_ProtoReader reader, String kind) {
       12: ('favorite_count', 'u'),
       13: ('source_fetched_at', 's'),
       14: ('node_progress', 'node_progress'),
+      15: ('local_probe', 'local_probe_progress'),
+    },
+    'local_probe_progress': {
+      1: ('stage', 's'),
+      2: ('tested', 'u'),
+      3: ('passed', 'u'),
+      4: ('target', 'u'),
+      5: ('total', 'u'),
+      6: ('skipped', 'u'),
+      7: ('exhausted', 'b'),
+      8: ('error', 's'),
+      9: ('passed_servers', 'server'),
     },
   };
   final schema = schemas[kind]!;
@@ -730,10 +743,12 @@ Map<String, Object?> _decodeVpnGate(_ProtoReader reader, String kind) {
       'countries',
       'dns_servers',
       'refresh_failures',
+      'passed_servers',
     ].contains(key)) {
       final list = result.putIfAbsent(key, () => <Object>[]) as List<Object>;
       list.add(value);
       final limit = switch (key) {
+        'passed_servers' => 50,
         'servers' => 100,
         'countries' => 676,
         'dns_servers' => 8,
@@ -1956,6 +1971,7 @@ EngineCapabilities _decodeCapabilities(_ProtoReader reader) {
   var endpointSubscriptionProbe = false;
   var endpointSubscriptionConnectedTunProbe = false;
   var warpConfigImport = false;
+  var vpnGateLocalProbe = false;
   while (!reader.isDone) {
     final field = reader.field();
     switch (field.number) {
@@ -2065,6 +2081,8 @@ EngineCapabilities _decodeCapabilities(_ProtoReader reader) {
         endpointSubscriptionConnectedTunProbe = reader.varint(field) != 0;
       case 64:
         warpConfigImport = reader.varint(field) != 0;
+      case 65:
+        vpnGateLocalProbe = reader.varint(field) != 0;
       case 24:
         final values = field.wireType == 2 ? reader.message(field) : null;
         if (values != null && values.isDone) break;
@@ -2132,6 +2150,7 @@ EngineCapabilities _decodeCapabilities(_ProtoReader reader) {
     endpointSubscriptionConnectedTunProbe:
         endpointSubscriptionConnectedTunProbe,
     warpConfigImport: warpConfigImport,
+    vpnGateLocalProbe: vpnGateLocalProbe,
   );
 }
 

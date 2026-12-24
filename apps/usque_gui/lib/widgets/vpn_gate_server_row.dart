@@ -459,6 +459,8 @@ class _VpnGateServerRowState extends State<VpnGateServerRow> {
                                 Text(probeLine('gate_vpn_scheduled', probe)),
                               if (metadata.sweep case final probe?)
                                 Text(probeLine('gate_vpn_sweep', probe)),
+                              if (metadata.local case final probe?)
+                                Text(probeLine('gate_vpn_local', probe)),
                               if (expired) Text(strings.get('gate_probe_old')),
                             ],
                           ),

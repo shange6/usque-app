@@ -156,6 +156,10 @@ pub use udp_io::{
     UdpBatchFallbackReason, UdpBatchIo, UdpBatchMode,
 };
 pub use usque_protocol::PeerNetworkState;
+pub use vpngate::{
+    LOCAL_PROBE_HANDSHAKE_TIMEOUT, LOCAL_PROBE_HTTPS_TIMEOUT, LocalProbeContext,
+    execute_local_probe, probe_vpn_gate_tunnel,
+};
 
 #[cfg(any(test, feature = "fault-injection"))]
 pub use fault_injection::{

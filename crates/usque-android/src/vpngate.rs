@@ -20,6 +20,36 @@ struct Controller {
     path: PathBuf,
     downloader: Arc<DirectoryDownloader>,
     job: Option<Job>,
+    probe: Option<ProbeJob>,
+}
+
+struct ProbeJob {
+    cancellation: CancellationToken,
+    done: Arc<(Mutex<bool>, Condvar)>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    progress: tokio::sync::watch::Receiver<LocalProbeProgress>,
+    passed: Arc<Mutex<Vec<ServerSummary>>>,
+}
+impl ProbeJob {
+    fn finished(&self) -> bool {
+        *self.done.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn stop(&mut self) -> bool {
+        self.cancellation.cancel();
+        let done = self.done.0.lock().unwrap_or_else(|e| e.into_inner());
+        let (done, _) = self
+            .done
+            .1
+            .wait_timeout_while(done, Duration::from_secs(45), |done| !*done)
+            .unwrap_or_else(|e| e.into_inner());
+        if !*done {
+            return false;
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+        true
+    }
 }
 struct Job {
     cancellation: CancellationToken,
@@ -68,6 +98,12 @@ pub(crate) fn cancel_refresh() -> bool {
         return false;
     }
     controller.job = None;
+    if let Some(probe) = &mut controller.probe
+        && !probe.stop()
+    {
+        return false;
+    }
+    controller.probe = None;
     true
 }
 
@@ -115,6 +151,7 @@ impl Request {
                 .as_ref()
                 .is_some_and(|r| r.needs_network()))
             || (self.command == "refresh" && !self.cancel)
+            || (self.command == "local_probe" && !self.cancel)
             || (self.command == "node"
                 && matches!(
                     self.node.action,
@@ -160,7 +197,7 @@ pub(crate) struct FetchContext {
 pub(crate) fn command(
     path: &Path,
     request: Request,
-    fetch: Option<FetchContext>,
+    mut fetch: Option<FetchContext>,
     status: GateStatus,
 ) -> Result<String, String> {
     if !path.is_absolute() || path.file_name().and_then(|s| s.to_str()) != Some("profiles-v2.json")
@@ -212,6 +249,7 @@ pub(crate) fn command(
             path: path.into(),
             downloader: Arc::new(DirectoryDownloader::new(CatalogueStore::new(cache))),
             job: None,
+            probe: None,
         });
     }
     let controller = slot.as_mut().ok_or("VPN_GATE_UNAVAILABLE")?;
@@ -255,9 +293,35 @@ pub(crate) fn command(
             }
         }
     }
+    if request.command == "local_probe" {
+        if request.cancel {
+            if let Some(probe) = &mut controller.probe
+                && !probe.stop()
+            {
+                return Err("VPN_GATE_CLEANUP_PENDING".into());
+            }
+        } else if !controller
+            .probe
+            .as_ref()
+            .is_some_and(|probe| !probe.finished())
+        {
+            if let Some(mut previous) = controller.probe.take() {
+                previous.stop();
+            }
+            let context = fetch.take().ok_or("VPN_GATE_UNAVAILABLE")?;
+            controller.probe = Some(start_local_probe(
+                path,
+                cache,
+                request.query.clone(),
+                controller.downloader.clone(),
+                context,
+            )?);
+        }
+    }
     let node_request = (request.command == "node").then(|| request.node.clone());
     match request.command.as_str() {
         "list" => {}
+        "local_probe" => {}
         "refresh" if request.cancel => {}
         "node" if !request.needs_fetch() => {}
         "refresh" | "node" => {
@@ -265,7 +329,7 @@ pub(crate) fn command(
                 if let Some(mut previous) = controller.job.take() {
                     previous.stop();
                 }
-                let context = fetch.ok_or("VPN_GATE_UNAVAILABLE")?;
+                let context = fetch.take().ok_or("VPN_GATE_UNAVAILABLE")?;
                 let store = ConfigStore::new(path);
                 let config = store
                     .load_or_default()
@@ -372,6 +436,36 @@ pub(crate) fn command(
     }
     let mut value = serde_json::to_value(&list).map_err(|_| "VPN_GATE_UNAVAILABLE")?;
     value["node_progress"] = json!(controller.downloader.node_progress());
+    value["local_probe"] = match &controller.probe {
+        Some(probe) => {
+            let progress = probe.progress.borrow().clone();
+            let passed = probe
+                .passed
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            let mut by_id: std::collections::HashMap<&str, &ServerSummary> =
+                passed.iter().map(|s| (s.id.as_str(), s)).collect();
+            let mut passed_servers: Vec<ServerSummary> = progress
+                .passed_ids
+                .iter()
+                .filter_map(|id| by_id.remove(id.as_str()).cloned())
+                .collect();
+            CatalogueStore::new(cache).apply_local_probes(&mut passed_servers);
+            json!({
+                "stage": progress.stage,
+                "tested": progress.tested,
+                "passed": progress.passed,
+                "target": progress.target,
+                "total": progress.total,
+                "skipped": progress.skipped,
+                "exhausted": progress.exhausted,
+                "error": progress.error,
+                "passed_servers": passed_servers,
+            })
+        }
+        None => json!({"stage": "idle", "target": LOCAL_PROBE_TARGET, "passed_servers": []}),
+    };
     value["refresh_stage"] = json!(progress.stage);
     value["refresh_failures"] = json!(
         progress
@@ -468,6 +562,255 @@ impl CatalogueHttp for OwnedHttp {
         if let Some(mut runtime) = self.runtime.lock().await.take() {
             runtime.shutdown().await;
         }
+    }
+}
+
+/// Starts an on-device tunnel test run in the VpnService process. Semantics
+/// match the desktop Engine: list order, eight concurrent probes, stop at
+/// fifty passes or five hundred tested, environment failures abort unmarked.
+fn start_local_probe(
+    path: &Path,
+    cache: &Path,
+    query: ListQuery,
+    downloader: Arc<DirectoryDownloader>,
+    context: FetchContext,
+) -> Result<ProbeJob, String> {
+    let store = ConfigStore::new(path);
+    let config = store
+        .load_or_default()
+        .map_err(|_| "VPN_GATE_UNAVAILABLE")?;
+    let profile = config.active_profile().ok_or("VPN_GATE_UNAVAILABLE")?;
+    if config
+        .pending_identity_replacements
+        .contains_key(&profile.id)
+    {
+        return Err("VPN_GATE_UNAVAILABLE".into());
+    }
+    let binding = config.identity_bindings.get(&profile.id).cloned();
+    let cancellation = CancellationToken::new();
+    let done = Arc::new((Mutex::new(false), Condvar::new()));
+    let finished = done.clone();
+    let cancel = cancellation.clone();
+    let passed = Arc::new(Mutex::new(Vec::new()));
+    let job_passed = passed.clone();
+    let (progress_tx, progress_rx) = tokio::sync::watch::channel(LocalProbeProgress {
+        stage: "checking_warp".into(),
+        target: LOCAL_PROBE_TARGET,
+        ..Default::default()
+    });
+    let cache = cache.to_path_buf();
+    let thread = std::thread::Builder::new()
+        .name("usque-local-probe".into())
+        .spawn(move || {
+            struct Complete(Arc<(Mutex<bool>, Condvar)>);
+            impl Drop for Complete {
+                fn drop(&mut self) {
+                    *self.0.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                    self.0.1.notify_all();
+                }
+            }
+            let _complete = Complete(finished);
+            if let Ok(runtime) = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+            {
+                runtime.block_on(async move {
+                    run_local_probe_job(
+                        store,
+                        profile,
+                        binding,
+                        cache,
+                        query,
+                        downloader,
+                        context,
+                        progress_tx,
+                        job_passed,
+                        cancel,
+                    )
+                    .await;
+                });
+            }
+        })
+        .map_err(|_| "VPN_GATE_UNAVAILABLE")?;
+    Ok(ProbeJob {
+        cancellation,
+        done,
+        thread: Some(thread),
+        progress: progress_rx,
+        passed,
+    })
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the job owns the profile, query, fetch context and progress sinks"
+)]
+async fn run_local_probe_job(
+    store: ConfigStore,
+    profile: Profile,
+    binding: Option<usque_core::IdentityProvider>,
+    cache: PathBuf,
+    query: ListQuery,
+    downloader: Arc<DirectoryDownloader>,
+    context: FetchContext,
+    progress: tokio::sync::watch::Sender<LocalProbeProgress>,
+    passed: Arc<Mutex<Vec<ServerSummary>>>,
+    cancel: CancellationToken,
+) {
+    // Account or profile replacement cancels the run, like catalogue jobs.
+    let watch_cancel = cancel.clone();
+    let watch_profile = profile.clone();
+    let _watch = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+        let profile = watch_profile;
+        loop {
+            tokio::select! {
+                _ = watch_cancel.cancelled() => break,
+                _ = tokio::time::sleep(Duration::from_millis(200)) => {}
+            }
+            let store = store.clone();
+            let current = tokio::task::spawn_blocking(move || store.load()).await;
+            let same = current.ok().and_then(Result::ok).is_some_and(|config| {
+                config.active_profile().as_ref() == Some(&profile)
+                    && config.identity_bindings.get(&profile.id) == binding.as_ref()
+                    && !config
+                        .pending_identity_replacements
+                        .contains_key(&profile.id)
+            });
+            if !same {
+                watch_cancel.cancel();
+                break;
+            }
+        }
+    }));
+    let catalogue = CatalogueStore::new(&cache);
+    let snapshot_store = catalogue.clone();
+    let candidates = tokio::task::spawn_blocking(move || {
+        let mut all = Vec::new();
+        loop {
+            let page = snapshot_store.list(&ListQuery {
+                offset: all.len(),
+                limit: 100,
+                ..query.clone()
+            })?;
+            let total = page.total;
+            all.extend(page.servers);
+            if all.len() >= total || total == 0 {
+                break;
+            }
+        }
+        Ok::<_, DirectoryError>(all)
+    })
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .unwrap_or_default();
+    let total = candidates.len();
+    let fail = |stage: &str| {
+        progress.send_replace(LocalProbeProgress {
+            stage: if cancel.is_cancelled() {
+                "cancelled".into()
+            } else {
+                "failed".into()
+            },
+            target: LOCAL_PROBE_TARGET,
+            total,
+            error: (!cancel.is_cancelled()).then(|| stage.to_owned()),
+            ..Default::default()
+        });
+    };
+    let mut bootstrap: Option<DataPlaneRuntime> = None;
+    let (primary, warp) = match &context.networks {
+        Some((network, warp)) => {
+            let primary: Arc<dyn CatalogueHttp> =
+                if matches!(network.health_snapshot(), RuntimeHealth::Connected { .. }) {
+                    Arc::new(network.clone())
+                } else {
+                    Arc::new(Unavailable)
+                };
+            (primary, warp.clone())
+        }
+        None => {
+            let opened = async {
+                if !context.allow_physical {
+                    return None;
+                }
+                let identity = context.identity.as_ref()?;
+                let tls = MasqueTlsIdentity::from_warp_identity(identity).ok()?;
+                let headless = DataPlaneRuntime::headless_profile(&profile);
+                tokio::select! {
+                    _ = cancel.cancelled() => None,
+                    result = Box::pin(DataPlaneRuntime::start_with_geo_policy(
+                        &headless,
+                        tls,
+                        context.protector.clone(),
+                        context.refresher.clone(),
+                        Arc::new(GeoDirectPolicy::disabled()),
+                    )) => result.ok(),
+                }
+            }
+            .await;
+            match opened {
+                Some(runtime) => {
+                    let warp = runtime.warp_internal_network();
+                    bootstrap = Some(runtime);
+                    (Arc::new(Unavailable) as Arc<dyn CatalogueHttp>, warp)
+                }
+                None => {
+                    fail("warp");
+                    return;
+                }
+            }
+        }
+    };
+    let check_cancel = cancel.child_token();
+    let warp_ok = tokio::time::timeout(
+        usque_transport::LOCAL_PROBE_HTTPS_TIMEOUT,
+        warp.probe_https_204(&check_cancel),
+    )
+    .await
+    .is_ok_and(|result| result.is_ok());
+    if !warp_ok {
+        if let Some(mut runtime) = bootstrap.take() {
+            runtime.shutdown().await;
+        }
+        fail("warp");
+        return;
+    }
+    let probe_context = Arc::new(usque_transport::LocalProbeContext {
+        downloader,
+        primary,
+        source: Arc::new(Source {
+            profile: profile.clone(),
+            identity: tokio::sync::Mutex::new(None),
+            protector: context.protector.clone(),
+            existing: Some(warp.clone()),
+            allow_physical: false,
+            refresher: None,
+        }),
+        warp,
+        headless_profile: DataPlaneRuntime::headless_profile(&profile),
+        protector: context.protector.clone(),
+        l4: profile.data_plane == usque_core::DataPlaneMode::L4Proxy,
+        store: catalogue,
+        passed: passed.clone(),
+    });
+    let run = run_local_probe(
+        candidates,
+        LOCAL_PROBE_CONCURRENCY,
+        LOCAL_PROBE_TARGET,
+        LOCAL_PROBE_MAX_TESTED,
+        &cancel,
+        &progress,
+        |server, token| {
+            let context = probe_context.clone();
+            async move { usque_transport::execute_local_probe(&context, server, token).await }
+        },
+    )
+    .await;
+    *passed.lock().unwrap_or_else(|e| e.into_inner()) = run.passed;
+    if let Some(mut runtime) = bootstrap.take() {
+        runtime.shutdown().await;
     }
 }
 

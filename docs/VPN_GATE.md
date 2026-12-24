@@ -187,8 +187,26 @@ descending saved time and omit the field. The controls share a row when the
 content area is wide enough and stack with explicit spacing at narrow widths or
 large text sizes.
 
-Source ratings, ping and speed come from VPN Gate, not from your device. Tunnel
-tests also run remotely: the mirror's scheduled test (`vpn_probe`) and batch
+Source ratings, ping and speed come from VPN Gate, not from your device.
+
+**Test on this device** runs the same tunnel test locally. It walks the list
+exactly as the current country, sort and favorites filters order it, eight
+probes at a time over the shared WARP underlay (the live session's, or a
+headless session like a catalogue refresh), and stops as soon as fifty
+servers pass, at most five hundred are tested, or the list ends. While it
+runs the page shows progress and only the passing servers, in list order;
+**Show all servers** or changing a filter leaves that view and cancels the
+run. One failure marks the node failed immediately, with no retry. Before the
+run, the device checks its own WARP path with the same HTTPS request; a WARP
+or configuration-fetch failure aborts the run as an environment problem and
+marks nothing. UDP nodes under the L4 data plane are skipped, not failed.
+Results are stored only on the device, keyed by node and configuration hash,
+so a changed configuration discards the old result; they join the remote
+results as a third source under the same newest-decisive-result rule and are
+never uploaded. A local pass is the strongest signal available, but it still
+only proves the tunnel worked at test time.
+
+Tunnel tests also run remotely: the mirror's scheduled test (`vpn_probe`) and batch
 scan (`local_vpn_probe`) open an OpenVPN tunnel through WARP and complete a
 certificate-validated HTTPS request. A pass does not mean OpenVPN will connect
 from your device. The newest decisive result wins, so a newer confirmed failure

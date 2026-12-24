@@ -737,6 +737,31 @@ impl InternalNetwork {
         .await
         .map_err(DirectoryError::from)
     }
+    /// Certificate-validated empty HTTPS 204 over this exact network, the
+    /// same pass bar the mirror's remote tunnel tests use. The caller owns
+    /// the overall deadline through `cancel`.
+    pub async fn probe_https_204(&self, cancel: &CancellationToken) -> Result<(), DirectoryError> {
+        let response = self
+            .exchange_https_for(
+                InternalRequest {
+                    url: "https://cp.cloudflare.com/generate_204",
+                    method: http::Method::GET,
+                    headers: vec![],
+                    body: Bytes::new(),
+                    limit: 1024,
+                    ipv6: None,
+                },
+                cancel,
+                HttpsPurpose::General,
+            )
+            .await
+            .map_err(DirectoryError::from)?;
+        if response.status == 204 && response.body.is_empty() {
+            Ok(())
+        } else {
+            Err(DirectoryError::Request)
+        }
+    }
     pub(crate) async fn request_https(
         &self,
         options: InternalRequest<'_>,

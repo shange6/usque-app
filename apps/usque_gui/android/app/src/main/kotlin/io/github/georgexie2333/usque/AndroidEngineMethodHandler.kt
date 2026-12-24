@@ -462,7 +462,7 @@ internal class AndroidEngineMethodHandler(
                 controlClient.requestVpnGate(request.toString(), result)
             }
 
-            "listVpnGate", "refreshVpnGate", "vpnGateNode" -> {
+            "listVpnGate", "refreshVpnGate", "vpnGateNode", "localProbeVpnGate" -> {
                 val values =
                     (call.arguments as? Map<*, *>)
                         ?.entries
@@ -474,6 +474,7 @@ internal class AndroidEngineMethodHandler(
                     when (call.method) {
                         "listVpnGate" -> "list"
                         "vpnGateNode" -> "node"
+                        "localProbeVpnGate" -> "local_probe"
                         else -> "refresh"
                     }
                 controlClient.requestVpnGate(flutterValueToJson(values), result)

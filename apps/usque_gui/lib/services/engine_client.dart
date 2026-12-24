@@ -459,6 +459,15 @@ abstract interface class VpnGateClient {
   });
   Future<void> refreshVpnGate({bool cancel = false});
   Future<void> vpnGateNode(VpnGateNodeRequest request);
+
+  /// Starts or cancels an on-device tunnel test run over the filtered list.
+  Future<void> localProbeVpnGate({
+    bool cancel = false,
+    String? countryCode,
+    bool unknownCountry = false,
+    bool favoritesOnly = false,
+    VpnGateSort sort = VpnGateSort.status,
+  });
 }
 
 abstract interface class WarpWireguardClient {
@@ -860,6 +869,23 @@ class MethodChannelEngineClient
   @override
   Future<void> vpnGateNode(VpnGateNodeRequest request) async {
     await _invoke<Object?>('vpnGateNode', request.toMap());
+  }
+
+  @override
+  Future<void> localProbeVpnGate({
+    bool cancel = false,
+    String? countryCode,
+    bool unknownCountry = false,
+    bool favoritesOnly = false,
+    VpnGateSort sort = VpnGateSort.status,
+  }) async {
+    await _invoke<Object?>('localProbeVpnGate', {
+      'cancel': cancel,
+      'country_code': countryCode,
+      'unknown_country': unknownCountry,
+      'favorites_only': favoritesOnly,
+      'sort': sort.wireName,
+    });
   }
 
   @override

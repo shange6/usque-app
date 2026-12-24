@@ -503,6 +503,22 @@ class DesktopEngineClient
     );
   });
   @override
+  Future<void> localProbeVpnGate({
+    bool cancel = false,
+    String? countryCode,
+    bool unknownCountry = false,
+    bool favoritesOnly = false,
+    VpnGateSort sort = VpnGateSort.status,
+  }) => _serialized(() async {
+    final request = ControlPayloadWriter()
+      ..boolean(1, cancel)
+      ..string(2, countryCode ?? '')
+      ..boolean(3, unknownCountry)
+      ..boolean(4, favoritesOnly)
+      ..string(5, sort.wireName);
+    await _request(55, request.takeBytes());
+  });
+  @override
   Future<void> vpnGateNode(VpnGateNodeRequest request) => _serialized(() async {
     await _request(
       45,

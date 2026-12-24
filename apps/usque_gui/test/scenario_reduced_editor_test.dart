@@ -78,6 +78,15 @@ class _ManagementEngine extends SceneEngine
   );
   @override
   Future<void> refreshVpnGate({bool cancel = false}) async {}
+
+  @override
+  Future<void> localProbeVpnGate({
+    bool cancel = false,
+    String? countryCode,
+    bool unknownCountry = false,
+    bool favoritesOnly = false,
+    VpnGateSort sort = VpnGateSort.status,
+  }) async {}
   @override
   Future<void> vpnGateNode(VpnGateNodeRequest request) async {
     nodeRequests.add(request);

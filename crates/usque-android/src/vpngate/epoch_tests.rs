@@ -211,6 +211,7 @@ fn reset_joins_an_old_owner_worker_before_changing_its_epoch() {
             done: done.clone(),
             thread: Some(thread),
         }),
+        probe: None,
     });
     crate::network_settings::command(path.to_str().unwrap(), r#"{"command":"reset"}"#).unwrap();
     assert!(cancellation.is_cancelled());

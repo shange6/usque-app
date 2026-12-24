@@ -190,8 +190,9 @@ pub struct ControlServiceState {
     profile_dir: PathBuf,
     chain_cipher: Option<Arc<dyn usque_core::chain_exit::store::ProfileCipher>>,
     geo_progress_tx: tokio::sync::broadcast::Sender<v1::GeoRulesProgress>,
-    gate_directory: usque_core::vpngate::DirectoryDownloader,
+    gate_directory: Arc<usque_core::vpngate::DirectoryDownloader>,
     gate_fetch_task: Mutex<Option<vpngate::FetchTask>>,
+    gate_local_probe: Mutex<Option<vpngate::LocalProbeJob>>,
     #[cfg(all(
         any(windows, target_os = "macos", target_os = "linux"),
         feature = "wireguard"
@@ -696,10 +697,11 @@ impl ControlService {
                 disconnect_cleanup_failed: std::sync::atomic::AtomicBool::new(false),
                 continuous_retirement: Mutex::new(None),
                 exit_probe_task: Mutex::new(None),
-                gate_directory: usque_core::vpngate::DirectoryDownloader::new(
+                gate_directory: Arc::new(usque_core::vpngate::DirectoryDownloader::new(
                     usque_core::vpngate::CatalogueStore::new(&cache_dir),
-                ),
+                )),
                 gate_fetch_task: Mutex::new(None),
+                gate_local_probe: Mutex::new(None),
                 gate_status: watch::channel(Default::default()).0,
                 gate_supervisor: Mutex::new(None),
                 gate_startup_cancel: Mutex::new(tokio_util::sync::CancellationToken::new()),
@@ -1078,6 +1080,7 @@ impl ControlService {
         self.retire_continuous_startup().await;
         self.cancel_warp_jobs().await?;
         self.cancel_gate_refresh().await;
+        self.cancel_local_probe().await;
         let _provider_lease = usque_core::proton_vpn::lifecycle_lease(&self.profile_dir)
             .map_err(ControlServiceError::configuration)?;
         self.settings_intent.fetch_add(1, Ordering::SeqCst);
@@ -1172,6 +1175,7 @@ impl ControlService {
         ) {
             self.cancel_warp_jobs().await?;
             self.cancel_gate_refresh().await;
+            self.cancel_local_probe().await;
             Some(
                 usque_core::proton_vpn::lifecycle_lease(&self.profile_dir)
                     .map_err(ControlServiceError::configuration)?,
@@ -1275,6 +1279,14 @@ impl ControlService {
                     self.cancel_gate_refresh().await;
                 } else {
                     self.refresh_vpn_gate().await?;
+                }
+                Ok(control_response::Payload::Empty(v1::Empty {}))
+            }
+            control_request::Payload::VpnGateLocalProbe(request) => {
+                if request.cancel {
+                    self.cancel_local_probe().await;
+                } else {
+                    self.start_local_probe(request).await?;
                 }
                 Ok(control_response::Payload::Empty(v1::Empty {}))
             }
@@ -3506,6 +3518,7 @@ impl ControlService {
         // dispatch would reject this safety operation before cancellation.
         self.cancel_warp_jobs().await?;
         self.cancel_gate_refresh().await;
+        self.cancel_local_probe().await;
         let _mutation = self.mutation_lock.lock().await;
         let _provider = usque_core::proton_vpn::lifecycle_lease(&self.profile_dir)
             .map_err(ControlServiceError::configuration)?;
@@ -6973,6 +6986,7 @@ fn current_capabilities() -> v1::Capabilities {
         license_management: true,
         warp_secret_export: true,
         warp_config_import: true,
+        vpn_gate_local_probe: true,
         diagnostics_sessions: true,
         connection_timeline: true,
         deep_diagnostics: true,

@@ -1525,6 +1525,188 @@ async fn write_frame(writer: &mut (impl AsyncWrite + Unpin), packet: &[u8]) -> s
     writer.flush().await
 }
 
+/// OpenVPN handshake budget for one local probe, matching the mirror.
+pub const LOCAL_PROBE_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+/// HTTPS budget inside a probed tunnel, matching the mirror.
+pub const LOCAL_PROBE_HTTPS_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Tests one VPN Gate node from this device: a single OpenVPN attempt over
+/// the shared WARP underlay, then a certificate-validated empty HTTPS 204
+/// through the tunnel. The probe session is fully in-process (memory packet
+/// stack, no frontend listeners, no OS VPN interface), so several probes can
+/// run beside the live connection on clones of the same WARP handle.
+///
+/// `stack_profile` must be a headless profile; its DNS is replaced with the
+/// node's pushed resolvers so the HTTPS check resolves inside the tunnel.
+pub async fn probe_vpn_gate_tunnel(
+    warp: InternalNetwork,
+    prepared: &PreparedProfile,
+    stack_profile: &usque_core::Profile,
+    protector: Arc<dyn crate::socket::SocketProtector>,
+    cancel: &CancellationToken,
+) -> usque_core::vpngate::LocalProbeOutcome {
+    use usque_core::vpngate::LocalProbeOutcome;
+    if !matches!(warp.health_snapshot(), RuntimeHealth::Connected { .. }) {
+        return LocalProbeOutcome::environment("warp");
+    }
+    let deadline = Instant::now() + LOCAL_PROBE_HANDSHAKE_TIMEOUT;
+    let started = GateDriver::start_attempt(
+        prepared,
+        warp.clone(),
+        crate::NetworkQualityTelemetry::default(),
+        watch::channel(GateStatus::default()).0,
+        cancel,
+        StartupAttempt::Once,
+        None,
+        deadline,
+        #[cfg(feature = "wireguard")]
+        None,
+    )
+    .await;
+    let (mut driver, tunnel, network) = match started {
+        Ok(started) => started,
+        Err(_) if cancel.is_cancelled() => return LocalProbeOutcome::failed("openvpn"),
+        Err(_) if !matches!(warp.health_snapshot(), RuntimeHealth::Connected { .. }) => {
+            return LocalProbeOutcome::environment("warp");
+        }
+        Err(TransportError::VpnGate(GateFailure::Configuration)) => {
+            return LocalProbeOutcome::failed("config");
+        }
+        Err(_) => return LocalProbeOutcome::failed("openvpn"),
+    };
+    let mut profile = stack_profile.clone();
+    profile.data_plane = usque_core::DataPlaneMode::ConnectIp;
+    if !network.dns_servers.is_empty() {
+        profile.dns_servers = network.dns_servers.clone();
+        profile.dns_mode = usque_core::DnsMode::Tunnel;
+        profile.proxy.dns_mode = usque_core::ProxyDnsMode::Remote;
+    }
+    let frontend = crate::masque_runtime::MasqueRuntime::start_over_bound_tunnel(
+        &profile,
+        tunnel,
+        (
+            network.ipv4.unwrap_or(std::net::Ipv4Addr::UNSPECIFIED),
+            network.ipv6.unwrap_or(std::net::Ipv6Addr::UNSPECIFIED),
+        ),
+        protector,
+        Arc::new(crate::geo_direct::GeoDirectPolicy::disabled()),
+        None,
+    )
+    .await;
+    let mut frontend = match frontend {
+        Ok(frontend) => frontend,
+        Err(_) => {
+            driver.shutdown().await;
+            return LocalProbeOutcome::environment("resource");
+        }
+    };
+    driver.admit();
+    let https_cancel = cancel.child_token();
+    let https_started = Instant::now();
+    let https = tokio::time::timeout(
+        LOCAL_PROBE_HTTPS_TIMEOUT,
+        frontend.internal_network().probe_https_204(&https_cancel),
+    )
+    .await;
+    let outcome = match https {
+        Ok(Ok(())) => LocalProbeOutcome::verified(https_started.elapsed().as_millis() as u64),
+        _ if cancel.is_cancelled() => LocalProbeOutcome::failed("https"),
+        _ if !matches!(warp.health_snapshot(), RuntimeHealth::Connected { .. }) => {
+            LocalProbeOutcome::environment("warp")
+        }
+        _ => LocalProbeOutcome::failed("https"),
+    };
+    frontend.shutdown().await;
+    driver.shutdown().await;
+    outcome
+}
+
+/// Everything one local probe needs, shared by the desktop Engine and the
+/// Android service so both run identical semantics.
+pub struct LocalProbeContext {
+    pub downloader: Arc<usque_core::vpngate::DirectoryDownloader>,
+    pub primary: Arc<dyn usque_core::vpngate::CatalogueHttp>,
+    pub source: Arc<dyn usque_core::vpngate::WarpCatalogueSource>,
+    pub warp: InternalNetwork,
+    pub headless_profile: usque_core::Profile,
+    pub protector: Arc<dyn crate::socket::SocketProtector>,
+    pub l4: bool,
+    pub store: usque_core::vpngate::CatalogueStore,
+    pub passed: Arc<std::sync::Mutex<Vec<usque_core::vpngate::ServerSummary>>>,
+}
+
+/// Probes one node end to end: skip rules, configuration resolution through
+/// the validated lazy-download path, the tunnel test itself, and immediate
+/// persistence of a decisive result. Configuration fetch failures are
+/// environment failures; they abort the run without marking the node.
+pub async fn execute_local_probe(
+    context: &LocalProbeContext,
+    server: usque_core::vpngate::ServerSummary,
+    token: CancellationToken,
+) -> usque_core::vpngate::LocalProbeOutcome {
+    use usque_core::vpngate::{DirectoryError, LocalProbeOutcome, NodeProtocol, Selection};
+    if server.unsupported_reason.is_some() {
+        return LocalProbeOutcome::skipped("unsupported");
+    }
+    if context.l4 && server.protocol == Some(NodeProtocol::Udp) {
+        return LocalProbeOutcome::skipped("udp_l4");
+    }
+    let selection = Selection {
+        server_id: server.id.clone(),
+        config_sha256: server.config_sha256.clone(),
+    };
+    let prepared = match context
+        .downloader
+        .probe_profile(
+            &selection,
+            context.primary.clone(),
+            context.source.as_ref(),
+            &token,
+        )
+        .await
+    {
+        Ok((_, prepared)) => prepared,
+        Err(DirectoryError::UnsupportedProfile) => {
+            return LocalProbeOutcome::skipped("unsupported");
+        }
+        Err(DirectoryError::StaleSelection) => return LocalProbeOutcome::skipped("stale"),
+        Err(DirectoryError::Cancelled) => return LocalProbeOutcome::failed("openvpn"),
+        Err(_) => return LocalProbeOutcome::environment("config_fetch"),
+    };
+    if context.l4 && !prepared.supports_data_plane(usque_core::DataPlaneMode::L4Proxy) {
+        return LocalProbeOutcome::skipped("udp_l4");
+    }
+    let outcome = probe_vpn_gate_tunnel(
+        context.warp.clone(),
+        &prepared,
+        &context.headless_profile,
+        context.protector.clone(),
+        &token,
+    )
+    .await;
+    if matches!(
+        outcome,
+        LocalProbeOutcome::Verified { .. } | LocalProbeOutcome::Failed { .. }
+    ) && !token.is_cancelled()
+    {
+        let store = context.store.clone();
+        let record_server = server.clone();
+        let record_outcome = outcome.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            store.record_local_probe(&record_server, &record_outcome)
+        })
+        .await;
+        if matches!(outcome, LocalProbeOutcome::Verified { .. }) {
+            context
+                .passed
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(server);
+        }
+    }
+    outcome
+}
+
 /// Whether the chain uses a WARP UDP socket, and the TCP MSS budget for its
 /// inner packets. Every source, including VPN Gate, derives both from the
 /// prepared protocol.

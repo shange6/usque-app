@@ -84,6 +84,7 @@ class VpnGatePoolMetadata {
     this.httpsMs,
     this.scheduled,
     this.sweep,
+    this.local,
     this.inPool = true,
   });
   final DateTime? firstSeenAt, lastSeenAt;
@@ -97,6 +98,9 @@ class VpnGatePoolMetadata {
   /// HTTPS time of the deciding verified test.
   final int? httpsMs;
   final VpnGateProbeResult? scheduled, sweep;
+
+  /// This device's own tunnel test for the current configuration.
+  final VpnGateProbeResult? local;
   factory VpnGatePoolMetadata.fromMap(Map<Object?, Object?> map) {
     VpnGateProbeResult? probe(Object? value) =>
         value is Map ? VpnGateProbeResult.fromMap(value) : null;
@@ -112,6 +116,7 @@ class VpnGatePoolMetadata {
       httpsMs: (map['vpn_https_ms'] as num?)?.toInt(),
       scheduled: probe(map['scheduled_probe']),
       sweep: probe(map['sweep_probe']),
+      local: probe(map['local_probe']),
       inPool: map['in_pool'] == true,
     );
   }
@@ -127,6 +132,7 @@ class VpnGatePoolMetadata {
       httpsMs == other.httpsMs &&
       scheduled == other.scheduled &&
       sweep == other.sweep &&
+      local == other.local &&
       inPool == other.inPool;
   @override
   int get hashCode => Object.hash(
@@ -139,6 +145,7 @@ class VpnGatePoolMetadata {
     httpsMs,
     scheduled,
     sweep,
+    local,
     inPool,
   );
 }
@@ -214,5 +221,47 @@ class VpnGateNodeProgress {
         configSha256: map['config_sha256'] as String? ?? '',
         stage: map['stage'] as String? ?? '',
         error: _text(map['error']),
+      );
+}
+
+/// Live progress of an on-device tunnel test run. The run walks the filtered
+/// list in order, eight probes at a time, and stops at [target] passes.
+class VpnGateLocalProbeProgress {
+  const VpnGateLocalProbeProgress({
+    this.stage = 'idle',
+    this.tested = 0,
+    this.passed = 0,
+    this.target = 50,
+    this.total = 0,
+    this.skipped = 0,
+    this.exhausted = false,
+    this.error,
+    this.passedServers = const [],
+  });
+  final String stage;
+  final int tested, passed, target, total, skipped;
+  final bool exhausted;
+  final String? error;
+
+  /// Passing servers in original list order.
+  final List<VpnGateServer> passedServers;
+  bool get running => stage == 'checking_warp' || stage == 'running';
+  bool get finished =>
+      stage == 'complete' || stage == 'cancelled' || stage == 'failed';
+  factory VpnGateLocalProbeProgress.fromMap(Map<Object?, Object?> map) =>
+      VpnGateLocalProbeProgress(
+        stage: map['stage'] as String? ?? 'idle',
+        tested: (map['tested'] as num?)?.toInt() ?? 0,
+        passed: (map['passed'] as num?)?.toInt() ?? 0,
+        target: (map['target'] as num?)?.toInt() ?? 50,
+        total: (map['total'] as num?)?.toInt() ?? 0,
+        skipped: (map['skipped'] as num?)?.toInt() ?? 0,
+        exhausted: map['exhausted'] == true,
+        error: _text(map['error']),
+        passedServers: List<VpnGateServer>.unmodifiable(
+          (map['passed_servers'] as List? ?? const []).map(
+            (e) => VpnGateServer.fromMap(e as Map),
+          ),
+        ),
       );
 }

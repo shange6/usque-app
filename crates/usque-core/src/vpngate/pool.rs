@@ -30,6 +30,10 @@ pub struct PoolMetadata {
     pub scheduled_probe: Option<Box<VpnProbeResult>>,
     #[serde(default)]
     pub sweep_probe: Option<Box<VpnProbeResult>>,
+    /// This device's own tunnel test, merged from the local probe store.
+    /// Never published by the mirror and never sent anywhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_probe: Option<Box<VpnProbeResult>>,
     pub in_pool: bool,
 }
 
@@ -210,6 +214,7 @@ impl PoolServer {
             vpn_https_ms: verdict.https_ms,
             scheduled_probe: scheduled_probe.map(Box::new),
             sweep_probe: sweep_probe.map(Box::new),
+            local_probe: None,
             in_pool: true,
         });
         Ok(summary)

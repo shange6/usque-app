@@ -41,10 +41,13 @@ class GateEngine extends FakeEngineClient implements VpnGateClient {
         automaticEndpoints: true,
         vpnGateTcp: true,
         vpnGatePoolFavorites: true,
+        vpnGateLocalProbe: true,
         networkSettingsApplication: true,
       );
   final favorites = <String, VpnGateServer>{};
   VpnGateNodeProgress nodeProgress = const VpnGateNodeProgress();
+  VpnGateLocalProbeProgress probeProgress = const VpnGateLocalProbeProgress();
+  final probeCalls = <({bool cancel, String? country, bool favorites})>[];
   bool holdPreparation = false;
   final nodeRequests = <VpnGateNodeRequest>[];
   @override
@@ -127,6 +130,7 @@ class GateEngine extends FakeEngineClient implements VpnGateClient {
                 }).toList(),
           favoriteCount: favorites.length,
           nodeProgress: nodeProgress,
+          localProbe: probeProgress,
           countries: const [
             VpnGateCountry(code: 'JP', name: 'Japan', count: 1),
           ],
@@ -137,6 +141,35 @@ class GateEngine extends FakeEngineClient implements VpnGateClient {
           cached: true,
           savedServer: server,
         );
+  }
+
+  @override
+  Future<void> localProbeVpnGate({
+    bool cancel = false,
+    String? countryCode,
+    bool unknownCountry = false,
+    bool favoritesOnly = false,
+    VpnGateSort sort = VpnGateSort.status,
+  }) async {
+    probeCalls.add((
+      cancel: cancel,
+      country: countryCode,
+      favorites: favoritesOnly,
+    ));
+    probeProgress = cancel
+        ? VpnGateLocalProbeProgress(
+            stage: 'cancelled',
+            tested: probeProgress.tested,
+            passed: probeProgress.passed,
+            passedServers: probeProgress.passedServers,
+          )
+        : VpnGateLocalProbeProgress(
+            stage: 'running',
+            tested: 3,
+            passed: 1,
+            total: nodes.length,
+            passedServers: [server],
+          );
   }
 
   @override
@@ -865,6 +898,55 @@ void main() {
           await tester.pumpWidget(const SizedBox());
         }
       }
+    },
+  );
+  testWidgets(
+    'local probe shows progress and only passing servers until show all',
+    (tester) async {
+      final engine = GateEngine()
+        ..nodes = const [
+          server,
+          VpnGateServer(
+            id: 'v1:other',
+            ip: '203.0.113.8',
+            hostname: 'other.example',
+            configSha256: 'config-two',
+            countryCode: 'JP',
+            countryName: 'Japan',
+            protocol: 'tcp',
+          ),
+        ];
+      await host(tester, engine);
+      final probe = find.byKey(const ValueKey('vpn-gate-local-probe'));
+      await tester.ensureVisible(probe);
+      await tester.tap(probe);
+      await tester.pump();
+      await tester.pump();
+      expect(engine.probeCalls, hasLength(1));
+      expect(engine.probeCalls.single.cancel, isFalse);
+      expect(
+        find.byKey(const ValueKey('vpn-gate-local-probe-progress')),
+        findsOneWidget,
+      );
+      expect(find.text('Tested 3 · Passed 1/50'), findsOneWidget);
+      expect(find.text('JP · 203.0.113.7'), findsWidgets);
+      expect(find.text('JP · 203.0.113.8'), findsNothing);
+      final showAll = find.byKey(
+        const ValueKey('vpn-gate-local-probe-show-all'),
+      );
+      expect(showAll, findsOneWidget);
+      await tester.tap(showAll);
+      await tester.pump();
+      await tester.pump();
+      // Leaving the view cancels the running test and restores the list.
+      expect(engine.probeCalls.last.cancel, isTrue);
+      await showGateControl(tester, find.text('JP · 203.0.113.8'));
+      expect(find.text('JP · 203.0.113.8'), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('vpn-gate-local-probe-show-all')),
+        findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox());
     },
   );
 }

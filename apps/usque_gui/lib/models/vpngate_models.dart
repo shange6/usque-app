@@ -226,6 +226,7 @@ class VpnGateDirectory {
     this.favoriteCount = 0,
     this.sourceFetchedAt,
     this.nodeProgress = const VpnGateNodeProgress(),
+    this.localProbe = const VpnGateLocalProbeProgress(),
   });
   final List<VpnGateServer> servers;
   final List<VpnGateCountry> countries;
@@ -240,6 +241,7 @@ class VpnGateDirectory {
   final int favoriteCount;
   final DateTime? sourceFetchedAt;
   final VpnGateNodeProgress nodeProgress;
+  final VpnGateLocalProbeProgress localProbe;
   bool get refreshing =>
       !const ['idle', 'complete', 'failed', 'cancelled'].contains(refreshStage);
   factory VpnGateDirectory.fromMap(Map<Object?, Object?> map) =>
@@ -251,6 +253,9 @@ class VpnGateDirectory {
         nodeProgress: map['node_progress'] is Map
             ? VpnGateNodeProgress.fromMap(map['node_progress'] as Map)
             : const VpnGateNodeProgress(),
+        localProbe: map['local_probe'] is Map
+            ? VpnGateLocalProbeProgress.fromMap(map['local_probe'] as Map)
+            : const VpnGateLocalProbeProgress(),
         servers: List<VpnGateServer>.unmodifiable(
           (map['servers'] as List? ?? const []).map(
             (e) => VpnGateServer.fromMap(e as Map),

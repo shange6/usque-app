@@ -17,6 +17,13 @@ pub(crate) struct FetchTask {
     cancellation: CancellationToken,
 }
 
+pub(crate) struct LocalProbeJob {
+    task: tokio::task::JoinHandle<()>,
+    cancellation: CancellationToken,
+    progress: tokio::sync::watch::Receiver<LocalProbeProgress>,
+    passed: Arc<std::sync::Mutex<Vec<ServerSummary>>>,
+}
+
 impl ControlService {
     pub(crate) fn reset_proton_selection(&self) {
         // Replace the shared handle: an old cancelled worker cannot overwrite
@@ -413,6 +420,7 @@ impl ControlService {
             favorite_count: list.favorite_count as u32,
             source_fetched_at: list.source_fetched_at.unwrap_or_default(),
             node_progress: Some(node_progress_to_proto(&self.gate_directory.node_progress())),
+            local_probe: self.local_probe_proto(),
             saved_server: saved.as_ref().map(server_to_proto),
             servers: list.servers.iter().map(server_to_proto).collect(),
             countries: list
@@ -450,6 +458,285 @@ impl ControlService {
 
     pub(crate) async fn refresh_vpn_gate(&self) -> Result<(), ControlServiceError> {
         self.start_gate_job(None).await
+    }
+
+    pub(crate) async fn cancel_local_probe(&self) {
+        let mut running = self.gate_local_probe.lock().await;
+        if let Some(job) = running.as_mut() {
+            job.cancellation.cancel();
+            let _ = (&mut job.task).await;
+        }
+    }
+
+    fn local_probe_proto(&self) -> Option<v1::VpnGateLocalProbeProgress> {
+        let job = self.gate_local_probe.try_lock().ok()?;
+        let job = job.as_ref()?;
+        let progress = job.progress.borrow().clone();
+        let passed = job.passed.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        // Present passes in original list order, matching passed_ids.
+        let mut by_id: std::collections::HashMap<&str, &ServerSummary> =
+            passed.iter().map(|s| (s.id.as_str(), s)).collect();
+        let mut ordered: Vec<ServerSummary> = progress
+            .passed_ids
+            .iter()
+            .filter_map(|id| by_id.remove(id.as_str()).cloned())
+            .collect();
+        CatalogueStore::new(&self.cache_dir).apply_local_probes(&mut ordered);
+        let passed_servers = ordered.iter().map(server_to_proto).collect();
+        Some(v1::VpnGateLocalProbeProgress {
+            stage: progress.stage,
+            tested: progress.tested as u32,
+            passed: progress.passed as u32,
+            target: progress.target as u32,
+            total: progress.total as u32,
+            skipped: progress.skipped as u32,
+            exhausted: progress.exhausted,
+            error: progress.error.unwrap_or_default(),
+            passed_servers,
+        })
+    }
+
+    /// Starts an on-device tunnel test run over the filtered list in list
+    /// order. One run at a time; a second start while running is a no-op,
+    /// matching directory refresh. The run shares the live WARP underlay
+    /// when connected and otherwise bootstraps a headless WARP session with
+    /// the active account, exactly like a catalogue refresh.
+    pub(crate) async fn start_local_probe(
+        &self,
+        request: v1::VpnGateLocalProbeRequest,
+    ) -> Result<(), ControlServiceError> {
+        let mut running = self.gate_local_probe.lock().await;
+        if running.as_ref().is_some_and(|job| !job.task.is_finished()) {
+            return Ok(());
+        }
+        let profile = self
+            .config
+            .read()
+            .await
+            .active_profile()
+            .ok_or_else(|| error(DirectoryError::Unavailable))?;
+        let query = ListQuery {
+            country_code: (!request.country_code.is_empty()).then_some(request.country_code),
+            unknown_country: request.unknown_country,
+            offset: 0,
+            limit: 100,
+            include_unsupported: false,
+            favorites_only: request.favorites_only,
+            status_only: false,
+            sort: ListSort::parse(&request.sort),
+        };
+        // Freeze the candidate order before testing: local results recorded
+        // during the run must not reshuffle the list being walked.
+        let store = CatalogueStore::new(&self.cache_dir);
+        let candidates = tokio::task::spawn_blocking(move || {
+            let mut all = Vec::new();
+            loop {
+                let page = store.list(&ListQuery {
+                    offset: all.len(),
+                    ..query.clone()
+                })?;
+                let total = page.total;
+                all.extend(page.servers);
+                if all.len() >= total || total == 0 {
+                    break;
+                }
+            }
+            Ok::<_, DirectoryError>(all)
+        })
+        .await
+        .map_err(|_| error(DirectoryError::CacheIo))?
+        .map_err(error)?;
+        let networks = self
+            .data_plane
+            .lock()
+            .await
+            .as_ref()
+            .and_then(|active| active.runtime.internal_networks());
+        #[cfg(target_os = "macos")]
+        if networks.is_none()
+            && (self.macos_reserved.lock().await.is_some()
+                || self
+                    .data_plane
+                    .lock()
+                    .await
+                    .as_ref()
+                    .is_some_and(|active| active.runtime.is_vpn()))
+        {
+            // A retained provider owns network protection; do not start a
+            // second WARP session beside it.
+            return Err(ControlServiceError::MacWarpConnectionRequired);
+        }
+        let (progress_tx, progress_rx) = tokio::sync::watch::channel(LocalProbeProgress {
+            stage: "checking_warp".into(),
+            target: LOCAL_PROBE_TARGET,
+            total: candidates.len(),
+            ..Default::default()
+        });
+        let passed = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let cancellation = CancellationToken::new();
+        let service = self.clone();
+        let job_passed = passed.clone();
+        let job_cancel = cancellation.clone();
+        let task = tokio::spawn(async move {
+            service
+                .run_local_probe_job(
+                    profile,
+                    candidates,
+                    networks,
+                    progress_tx,
+                    job_passed,
+                    job_cancel,
+                )
+                .await;
+        });
+        *running = Some(LocalProbeJob {
+            task,
+            cancellation,
+            progress: progress_rx,
+            passed,
+        });
+        Ok(())
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the job owns the profile, candidates, underlay and progress sinks"
+    )]
+    async fn run_local_probe_job(
+        &self,
+        profile: usque_core::Profile,
+        candidates: Vec<ServerSummary>,
+        networks: Option<(InternalNetwork, InternalNetwork)>,
+        progress: tokio::sync::watch::Sender<LocalProbeProgress>,
+        passed: Arc<std::sync::Mutex<Vec<ServerSummary>>>,
+        cancel: CancellationToken,
+    ) {
+        let total = candidates.len();
+        let fail = |progress: &tokio::sync::watch::Sender<LocalProbeProgress>, stage: &str| {
+            progress.send_replace(LocalProbeProgress {
+                stage: "failed".into(),
+                target: LOCAL_PROBE_TARGET,
+                total,
+                error: Some(stage.into()),
+                ..Default::default()
+            });
+        };
+        // Resolve the WARP underlay: the live session's handle, or a
+        // headless session owned by this job.
+        let mut bootstrap: Option<DataPlaneRuntime> = None;
+        let (primary, warp) = match &networks {
+            Some((network, warp)) => {
+                let primary: Arc<dyn CatalogueHttp> =
+                    if matches!(network.health_snapshot(), RuntimeHealth::Connected { .. }) {
+                        Arc::new(network.clone())
+                    } else {
+                        Arc::new(UnavailableHttp)
+                    };
+                (primary, warp.clone())
+            }
+            None => {
+                let opened = async {
+                    let warp_identity = self.load_warp_identity(profile.id).await.ok()?;
+                    let identity = MasqueTlsIdentity::from_warp_identity(&warp_identity).ok()?;
+                    let refresher = Arc::new(VaultEndpointPinRefresher {
+                        profile_id: profile.id,
+                        vault: self.vault.clone(),
+                        identity: Mutex::new(warp_identity),
+                    });
+                    let headless = DataPlaneRuntime::headless_profile(&profile);
+                    tokio::select! {
+                        _ = cancel.cancelled() => None,
+                        result = DataPlaneRuntime::start_with_geo_policy(
+                            &headless,
+                            identity,
+                            Arc::new(NoopSocketProtector),
+                            Some(refresher),
+                            Arc::new(GeoDirectPolicy::disabled()),
+                        ) => result.ok(),
+                    }
+                }
+                .await;
+                match opened {
+                    Some(runtime) => {
+                        let warp = runtime.warp_internal_network();
+                        bootstrap = Some(runtime);
+                        (Arc::new(UnavailableHttp) as Arc<dyn CatalogueHttp>, warp)
+                    }
+                    None => {
+                        if cancel.is_cancelled() {
+                            progress.send_replace(LocalProbeProgress {
+                                stage: "cancelled".into(),
+                                target: LOCAL_PROBE_TARGET,
+                                total,
+                                ..Default::default()
+                            });
+                        } else {
+                            fail(&progress, "warp");
+                        }
+                        return;
+                    }
+                }
+            }
+        };
+        // Environment self-check: if this device's WARP path cannot complete
+        // the same HTTPS 204, no node result would mean anything.
+        let check_cancel = cancel.child_token();
+        let warp_ok = tokio::time::timeout(
+            usque_transport::LOCAL_PROBE_HTTPS_TIMEOUT,
+            warp.probe_https_204(&check_cancel),
+        )
+        .await
+        .is_ok_and(|result| result.is_ok());
+        if !warp_ok {
+            if let Some(mut runtime) = bootstrap.take() {
+                runtime.shutdown().await;
+            }
+            if cancel.is_cancelled() {
+                progress.send_replace(LocalProbeProgress {
+                    stage: "cancelled".into(),
+                    target: LOCAL_PROBE_TARGET,
+                    total,
+                    ..Default::default()
+                });
+            } else {
+                fail(&progress, "warp");
+            }
+            return;
+        }
+        let context = Arc::new(usque_transport::LocalProbeContext {
+            downloader: self.gate_directory.clone(),
+            primary,
+            source: Arc::new(WarpSource {
+                service: self.clone(),
+                profile: profile.clone(),
+                existing: Some(warp.clone()),
+                allow_warp_bootstrap: false,
+            }),
+            warp,
+            headless_profile: DataPlaneRuntime::headless_profile(&profile),
+            protector: Arc::new(NoopSocketProtector),
+            l4: profile.data_plane == usque_core::DataPlaneMode::L4Proxy,
+            store: CatalogueStore::new(&self.cache_dir),
+            passed: passed.clone(),
+        });
+        let run = run_local_probe(
+            candidates,
+            LOCAL_PROBE_CONCURRENCY,
+            LOCAL_PROBE_TARGET,
+            LOCAL_PROBE_MAX_TESTED,
+            &cancel,
+            &progress,
+            |server, token| {
+                let context = context.clone();
+                async move { usque_transport::execute_local_probe(&context, server, token).await }
+            },
+        )
+        .await;
+        // Publish the final passing set in original list order.
+        *passed.lock().unwrap_or_else(|e| e.into_inner()) = run.passed;
+        if let Some(mut runtime) = bootstrap.take() {
+            runtime.shutdown().await;
+        }
     }
     pub(crate) async fn vpn_gate_node(
         &self,
@@ -941,6 +1228,7 @@ pub(crate) fn server_to_proto(server: &ServerSummary) -> v1::VpnGateServer {
             vpn_https_ms: p.vpn_https_ms,
             scheduled_probe: p.scheduled_probe.as_deref().map(probe_to_proto),
             sweep_probe: p.sweep_probe.as_deref().map(probe_to_proto),
+            local_probe: p.local_probe.as_deref().map(probe_to_proto),
             ..Default::default()
         }),
         favorite: server

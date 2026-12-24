@@ -385,6 +385,8 @@ message VpnGatePoolMetadata {
   optional uint64 vpn_https_ms = 11;
   VpnGateProbeResult scheduled_probe = 12;
   VpnGateProbeResult sweep_probe = 13;
+  // This device's own tunnel test for the current configuration.
+  VpnGateProbeResult local_probe = 14;
 }
 
 // One mirror tunnel test bound to the node's current configuration.
@@ -460,6 +462,33 @@ message RefreshVpnGateRequest {
   bool cancel = 1;
 }
 
+// Starts or cancels an on-device tunnel test run over the filtered list in
+// list order. The run stops after 50 passes or 500 tested nodes; progress
+// and the passing servers ride on VpnGateDirectory.local_probe.
+message VpnGateLocalProbeRequest {
+  bool cancel = 1;
+  string country_code = 2;
+  bool unknown_country = 3;
+  bool favorites_only = 4;
+  // status (default), latency, score, or speed. Favorites keep saved order.
+  string sort = 5;
+}
+
+message VpnGateLocalProbeProgress {
+  // idle, checking_warp, running, complete, cancelled, or failed.
+  string stage = 1;
+  uint32 tested = 2;
+  uint32 passed = 3;
+  uint32 target = 4;
+  uint32 total = 5;
+  uint32 skipped = 6;
+  bool exhausted = 7;
+  // Environment failure stage that aborted the run, when failed.
+  string error = 8;
+  // Passing servers in original list order, at most target entries.
+  repeated VpnGateServer passed_servers = 9;
+}
+
 message VpnGateDirectory {
   repeated VpnGateServer servers = 1;
   repeated VpnGateCountry countries = 2;
@@ -475,6 +504,7 @@ message VpnGateDirectory {
   uint32 favorite_count = 12;
   string source_fetched_at = 13;
   VpnGateNodeProgress node_progress = 14;
+  VpnGateLocalProbeProgress local_probe = 15;
 }
 
 message Statistics {
@@ -604,6 +634,8 @@ message Capabilities {
   // Importing an upstream usque config.json, and exporting one for Consumer
   // and Zero Trust accounts. False for engines that predate it.
   bool warp_config_import = 64;
+  // On-device VPN Gate tunnel tests (VpnGateLocalProbeRequest).
+  bool vpn_gate_local_probe = 65;
 }
 
 message FrontendStatus {
@@ -1459,6 +1491,7 @@ message ControlRequest {
     ProtonVpnRequest proton_vpn = 52;
     ScenarioRequest scenario = 53;
     EndpointSubscriptionRequest endpoint_subscription = 54;
+    VpnGateLocalProbeRequest vpn_gate_local_probe = 55;
   }
 }
 

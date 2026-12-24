@@ -2304,6 +2304,7 @@ class EngineCapabilities {
     this.endpointSubscriptionProbe = false,
     this.endpointSubscriptionConnectedTunProbe = false,
     this.warpConfigImport = false,
+    this.vpnGateLocalProbe = false,
   });
 
   factory EngineCapabilities.fromMap(
@@ -2378,6 +2379,7 @@ class EngineCapabilities {
     endpointSubscriptionConnectedTunProbe:
         map['endpoint_subscription_connected_tun_probe'] == true,
     warpConfigImport: map['warp_config_import'] == true,
+    vpnGateLocalProbe: map['vpn_gate_local_probe'] == true,
   );
 
   final bool vpn;
@@ -2444,6 +2446,7 @@ class EngineCapabilities {
   /// The Engine can import an upstream `config.json` and export one for
   /// Consumer and Zero Trust accounts.
   final bool warpConfigImport;
+  final bool vpnGateLocalProbe;
 
   @override
   bool operator ==(Object other) =>
@@ -2500,7 +2503,8 @@ class EngineCapabilities {
           endpointSubscriptionProbe == other.endpointSubscriptionProbe &&
           endpointSubscriptionConnectedTunProbe ==
               other.endpointSubscriptionConnectedTunProbe &&
-          warpConfigImport == other.warpConfigImport;
+          warpConfigImport == other.warpConfigImport &&
+          vpnGateLocalProbe == other.vpnGateLocalProbe;
 
   @override
   int get hashCode => Object.hash(
@@ -2554,6 +2558,7 @@ class EngineCapabilities {
       endpointSubscriptionProbe,
       endpointSubscriptionConnectedTunProbe,
       warpConfigImport,
+      vpnGateLocalProbe,
     ),
   );
 }

@@ -499,6 +499,34 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  /// Starts or cancels an on-device VPN Gate tunnel test run over the
+  /// filtered list in list order. Progress rides on listVpnGate responses.
+  Future<void> localProbeVpnGate({
+    bool cancel = false,
+    String? countryCode,
+    bool unknownCountry = false,
+    bool favoritesOnly = false,
+    VpnGateSort sort = VpnGateSort.status,
+  }) {
+    final engine = _engine;
+    if (engine is VpnGateClient &&
+        (engineCapabilities?.vpnGateLocalProbe ?? false)) {
+      return (engine as VpnGateClient).localProbeVpnGate(
+        cancel: cancel,
+        countryCode: countryCode,
+        unknownCountry: unknownCountry,
+        favoritesOnly: favoritesOnly,
+        sort: sort,
+      );
+    }
+    return Future.error(
+      const EngineException(
+        'VPN_GATE_UNAVAILABLE',
+        'The local test service is unavailable.',
+      ),
+    );
+  }
+
   Future<void> vpnGateNode(VpnGateNodeRequest request) {
     final engine = _engine;
     if (engine is VpnGateClient &&
