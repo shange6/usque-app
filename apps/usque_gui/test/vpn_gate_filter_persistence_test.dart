@@ -148,9 +148,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('persisted local probe target is restored and normalized', (
-    tester,
-  ) async {
+  testWidgets('persisted local probe target seeds the selector', (tester) async {
     final app = await hostWithPreferences(tester, GateEngine(), {
       'vpn_gate_local_probe_target': 80,
     });
@@ -164,11 +162,15 @@ void main() {
       80,
     );
     await tester.pumpWidget(const SizedBox());
+  });
 
-    final invalid = await hostWithPreferences(tester, GateEngine(), {
+  testWidgets('malformed persisted local probe target falls back to 30', (
+    tester,
+  ) async {
+    final app = await hostWithPreferences(tester, GateEngine(), {
       'vpn_gate_local_probe_target': 37,
     });
-    expect(invalid.vpnGateLocalProbeTarget, 30);
+    expect(app.vpnGateLocalProbeTarget, 30);
     await tester.pumpWidget(const SizedBox());
   });
 

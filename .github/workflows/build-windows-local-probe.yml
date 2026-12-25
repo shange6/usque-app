@@ -155,7 +155,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           # Widget tests use the stock SDK flutter_tester; the restored local
           # engine package only contains Windows desktop artifacts.
-          flutter --suppress-analytics test --no-pub test/vpngate_test.dart test/localization_coverage_test.dart
+          flutter --suppress-analytics test --no-pub test/vpngate_test.dart test/vpn_gate_filter_persistence_test.dart test/localization_coverage_test.dart
           if ($LASTEXITCODE -ne 0) { throw "VPN Gate UI or localization tests failed." }
 
       - name: Stage portable payload and create portable zip
