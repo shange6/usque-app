@@ -379,7 +379,7 @@ impl CatalogueStore {
             // On this device, the local tunnel test is authoritative: a newer
             // remote mirror result must not contradict what this device saw.
             pool.vpn_status = local.status;
-            pool.vpn_checked_at = local.checked_at.clone();
+            pool.vpn_checked_at = Some(local.checked_at.clone());
             pool.vpn_last_success_at = local.last_success_at.clone();
             pool.vpn_https_ms = local.https_ms;
             pool.local_probe = Some(Box::new(local));

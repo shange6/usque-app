@@ -859,7 +859,7 @@ fn local_verified_only_lists_only_nodes_passed_on_this_device() {
     let all = store.list(&ListQuery::default()).unwrap();
     assert!(all.total > 1);
     let mut passed = all.servers[0].clone();
-    let mut failed = all.servers[1].clone();
+    let failed = all.servers[1].clone();
     store
         .record_local_probe(&passed, &LocalProbeOutcome::verified(1234))
         .unwrap();
