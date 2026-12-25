@@ -936,9 +936,9 @@ void main() {
         findsNothing,
       );
       // Changing a filter cancels the running probe; no all-servers view exists.
-      final sort = find.byKey(const ValueKey('vpn-gate-sort-score'));
-      await showGateControl(tester, sort);
-      await tester.tap(sort);
+      final favorites = find.byKey(const ValueKey('vpn-gate-favorites'));
+      await showGateControl(tester, favorites);
+      await tester.tap(favorites);
       await tester.pump();
       await tester.pump();
       expect(engine.probeCalls.last.cancel, isTrue);
