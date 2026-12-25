@@ -525,6 +525,7 @@ impl ControlService {
             include_unsupported: false,
             favorites_only: request.favorites_only,
             status_only: false,
+            local_verified_only: false,
             sort: ListSort::parse(&request.sort),
         };
         // Freeze the candidate order before testing: local results recorded
