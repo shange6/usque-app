@@ -123,7 +123,14 @@ class _VpnGateServerRowState extends State<VpnGateServerRow> {
       VpnGateProbeStatus.failed => StatusTone.danger,
       _ => StatusTone.neutral,
     };
-    String probeLine(String label, VpnGateProbeResult probe) {
+    String connectTime(int ms) => strings
+        .get('gate_local_connect_time')
+        .replaceAll('{ms}', '$ms');
+    String probeLine(
+      String label,
+      VpnGateProbeResult probe, {
+      bool local = false,
+    }) {
       final stage = switch (probe.stage) {
         'openvpn' => 'OpenVPN',
         'https' => 'HTTPS',
@@ -139,7 +146,8 @@ class _VpnGateServerRowState extends State<VpnGateServerRow> {
               .get('gate_vpn_successes')
               .replaceAll('{successes}', '$successes')
               .replaceAll('{attempts}', '$attempts'),
-        if (probe.httpsMs != null) 'HTTPS ${probe.httpsMs} ms',
+        if (probe.httpsMs != null)
+          local ? connectTime(probe.httpsMs!) : 'HTTPS ${probe.httpsMs} ms',
       ].join(' · ');
     }
 
@@ -246,6 +254,13 @@ class _VpnGateServerRowState extends State<VpnGateServerRow> {
               ),
             ],
           ),
+        ),
+      if (metadata?.local?.status == VpnGateProbeStatus.verified &&
+          metadata?.local?.httpsMs != null)
+        Text(
+          connectTime(metadata!.local!.httpsMs!),
+          key: ValueKey('vpn-gate-local-connect-${server.id}'),
+          style: style,
         ),
       if (expired) tag('gate_probe_expired'),
     ];
@@ -460,7 +475,9 @@ class _VpnGateServerRowState extends State<VpnGateServerRow> {
                               if (metadata.sweep case final probe?)
                                 Text(probeLine('gate_vpn_sweep', probe)),
                               if (metadata.local case final probe?)
-                                Text(probeLine('gate_vpn_local', probe)),
+                                Text(
+                                  probeLine('gate_vpn_local', probe, local: true),
+                                ),
                               if (expired) Text(strings.get('gate_probe_old')),
                             ],
                           ),

@@ -11,7 +11,7 @@
 //! failure (the WARP underlay or the configuration download), which says
 //! nothing about the node: it aborts the whole run without recording marks,
 //! so a local network drop cannot condemn a page of healthy nodes.
-use super::probe::{self, VpnProbeResult, VpnProbeStatus};
+use super::probe::{VpnProbeResult, VpnProbeStatus};
 use super::*;
 use futures::stream::{FuturesUnordered, StreamExt};
 use std::future::Future;
@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 /// Concurrent tunnel tests in one run.
 pub const LOCAL_PROBE_CONCURRENCY: usize = 8;
 /// A run stops as soon as this many nodes pass.
-pub const LOCAL_PROBE_TARGET: usize = 50;
+pub const LOCAL_PROBE_TARGET: usize = 30;
 /// A run tests at most this many nodes, pass or fail. Skipped nodes (for
 /// example UDP nodes in L4 mode) do not consume the budget.
 pub const LOCAL_PROBE_MAX_TESTED: usize = 500;
@@ -376,15 +376,12 @@ impl CatalogueStore {
                 local_probe: None,
                 in_pool: false,
             });
-            let verdict = probe::verdict(&[
-                pool.scheduled_probe.as_deref(),
-                pool.sweep_probe.as_deref(),
-                Some(&local),
-            ]);
-            pool.vpn_status = verdict.status;
-            pool.vpn_checked_at = verdict.checked_at;
-            pool.vpn_last_success_at = verdict.last_success_at;
-            pool.vpn_https_ms = verdict.https_ms;
+            // On this device, the local tunnel test is authoritative: a newer
+            // remote mirror result must not contradict what this device saw.
+            pool.vpn_status = local.status;
+            pool.vpn_checked_at = local.checked_at.clone();
+            pool.vpn_last_success_at = local.last_success_at.clone();
+            pool.vpn_https_ms = local.https_ms;
             pool.local_probe = Some(Box::new(local));
         }
     }
@@ -450,7 +447,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stops_at_fifty_passes_in_list_order() {
+    async fn stops_at_thirty_passes_in_list_order() {
         let (progress, receiver) = watch::channel(LocalProbeProgress::idle());
         let run = run_local_probe(
             candidates(200),
@@ -470,17 +467,17 @@ mod tests {
             },
         )
         .await;
-        assert_eq!(run.passed.len(), 50);
+        assert_eq!(run.passed.len(), 30);
         let ids: Vec<_> = run.passed.iter().map(|s| s.hostname.as_str()).collect();
         assert_eq!(ids.first(), Some(&"node0"));
-        assert_eq!(ids.last(), Some(&"node98"));
-        // Launching stopped once the fiftieth pass landed; a few in-flight
+        assert_eq!(ids.last(), Some(&"node58"));
+        // Launching stopped once the thirtieth pass landed; a few in-flight
         // probes may have completed first but nothing beyond the window ran.
-        assert!(run.tested <= 100 + LOCAL_PROBE_CONCURRENCY);
+        assert!(run.tested <= 60 + LOCAL_PROBE_CONCURRENCY);
         let progress = receiver.borrow().clone();
         assert_eq!(progress.stage, "complete");
-        assert_eq!(progress.passed, 50);
-        assert_eq!(progress.passed_ids.len(), 50);
+        assert_eq!(progress.passed, 30);
+        assert_eq!(progress.passed_ids.len(), 30);
         assert!(!progress.exhausted);
     }
 

@@ -65,6 +65,14 @@ jobs:
           rustup default 1.97.1
           rustup target add x86_64-pc-windows-msvc
 
+      - name: Test usque-core VPN Gate logic
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = "Stop"
+          cargo test -p usque-core vpngate::
+          if ($LASTEXITCODE -ne 0) { throw "usque-core VPN Gate tests failed." }
+
       - name: Install pinned Android SDK CMake
         shell: pwsh
         run: |
@@ -138,6 +146,19 @@ jobs:
           & ../../tool/prepare_windows_plugin_junctions.ps1 -FlutterProject .
           flutter --suppress-analytics @engineArguments build windows --release --no-pub
           if ($LASTEXITCODE -ne 0) { throw "Flutter Windows build failed." }
+
+      - name: Test VPN Gate UI and localization coverage
+        working-directory: apps/usque_gui
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = "Stop"
+          $engineSource = Join-Path $env:USQUE_FLUTTER_ENGINE_ROOT "flutter/engine/src"
+          $engineRecipe = Get-Content ../../tool/flutter_windows_engine_manifest.json -Raw | ConvertFrom-Json
+          $localEngine = $engineRecipe.architectures.x64
+          $engineArguments = @("--local-engine-src-path=$engineSource", "--local-engine=$localEngine", "--local-engine-host=$localEngine")
+          flutter --suppress-analytics @engineArguments test test/vpngate_test.dart test/localization_coverage_test.dart
+          if ($LASTEXITCODE -ne 0) { throw "VPN Gate UI or localization tests failed." }
 
       - name: Stage portable payload and create portable zip
         shell: pwsh

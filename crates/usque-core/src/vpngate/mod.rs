@@ -243,6 +243,9 @@ pub struct ListQuery {
     pub favorites_only: bool,
     #[serde(default)]
     pub status_only: bool,
+    /// Show only nodes that passed this device's local tunnel test.
+    #[serde(default)]
+    pub local_verified_only: bool,
     /// Ignored for favorites, which keep their saved order.
     #[serde(default)]
     pub sort: ListSort,

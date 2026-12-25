@@ -691,6 +691,7 @@ async fn run_local_probe_job(
             let page = snapshot_store.list(&ListQuery {
                 offset: all.len(),
                 limit: 100,
+                local_verified_only: false,
                 ..query.clone()
             })?;
             let total = page.total;

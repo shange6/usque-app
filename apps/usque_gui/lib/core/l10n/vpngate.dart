@@ -80,8 +80,9 @@ const kVpnGateEn = <String, String>{
   "gate_local_probe_only_passed":
       "Showing only servers that passed on this device",
   "gate_vpn_local": "On-device test",
+  "gate_local_connect_time": "Connect time {ms} ms",
   "gate_local_probe_empty": "No server has passed yet",
-  'gate_servers': 'Available servers',
+  'gate_servers': 'Locally verified servers',
   'gate_source_metrics':
       'Ratings, ping and speed come from VPN Gate. Connectivity is tested remotely and can also be tested on this device.',
   "gate_country": "Country / region",
@@ -189,8 +190,9 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_show_all": "显示全部服务器",
     "gate_local_probe_only_passed": "只显示在本机测通的服务器",
     "gate_vpn_local": "本机测试",
+    "gate_local_connect_time": "连接耗时 {ms} ms",
     "gate_local_probe_empty": "还没有服务器测通",
-    'gate_servers': '可选服务器',
+    'gate_servers': '本机测通服务器',
     'gate_source_metrics': '评分、延迟和速度由 VPN Gate 提供；连通性检测在远端进行，也可以本机测试。',
     "gate_country": "国家／地区",
     "gate_all_countries": "全部国家／地区",
@@ -291,8 +293,9 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_show_all": "顯示全部伺服器",
     "gate_local_probe_only_passed": "只顯示在本機測通的伺服器",
     "gate_vpn_local": "本機測試",
+    "gate_local_connect_time": "連線耗時 {ms} ms",
     "gate_local_probe_empty": "還沒有伺服器測通",
-    'gate_servers': '可選擇的伺服器',
+    'gate_servers': '本機測通伺服器',
     'gate_source_metrics': '評分、Ping 和速度由 VPN Gate 提供，連線測試在遠端進行，也可以本機測試。',
     "gate_country": "國家／地區",
     "gate_all_countries": "全部國家／地區",
@@ -394,6 +397,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_show_all": "すべてのサーバーを表示",
     "gate_local_probe_only_passed": "この端末で合格したサーバーのみ表示",
     "gate_vpn_local": "端末内テスト",
+    "gate_local_connect_time": "接続時間 {ms} ms",
     "gate_local_probe_empty": "まだ合格したサーバーはありません",
     'gate_servers': '選択できるサーバー',
     'gate_source_metrics': '評価、遅延、速度は VPN Gate 提供の値です。接続検査はリモートで行います。',
@@ -496,6 +500,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_show_all": "모든 서버 표시",
     "gate_local_probe_only_passed": "이 기기에서 통과한 서버만 표시",
     "gate_vpn_local": "기기 내 테스트",
+    "gate_local_connect_time": "연결 시간 {ms} ms",
     "gate_local_probe_empty": "아직 통과한 서버가 없습니다",
     'gate_servers': '선택 가능한 서버',
     'gate_source_metrics':
@@ -605,6 +610,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_only_passed":
         "Mostrando solo servidores que superaron la prueba en este dispositivo",
     "gate_vpn_local": "Prueba en el dispositivo",
+    "gate_local_connect_time": "Tiempo de conexión {ms} ms",
     "gate_local_probe_empty": "Ningún servidor ha superado la prueba aún",
     'gate_servers': 'Servidores disponibles',
     'gate_source_metrics':
@@ -717,6 +723,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_only_passed":
         "Mostrando apenas servidores aprovados neste dispositivo",
     "gate_vpn_local": "Teste no dispositivo",
+    "gate_local_connect_time": "Tempo de conexão {ms} ms",
     "gate_local_probe_empty": "Nenhum servidor foi aprovado ainda",
     'gate_servers': 'Servidores disponíveis',
     'gate_source_metrics':
@@ -828,6 +835,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_only_passed":
         "Affichage des seuls serveurs réussis sur cet appareil",
     "gate_vpn_local": "Test sur l'appareil",
+    "gate_local_connect_time": "Temps de connexion {ms} ms",
     "gate_local_probe_empty": "Aucun serveur n'a encore réussi",
     'gate_servers': 'Serveurs disponibles',
     'gate_source_metrics':
@@ -940,6 +948,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_only_passed":
         "Alleen servers tonen die op dit apparaat slaagden",
     "gate_vpn_local": "Test op apparaat",
+    "gate_local_connect_time": "Verbindingstijd {ms} ms",
     "gate_local_probe_empty": "Nog geen server geslaagd",
     'gate_servers': 'Beschikbare servers',
     'gate_source_metrics':
@@ -1052,6 +1061,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_only_passed":
         "Yalnızca bu cihazda geçen sunucular gösteriliyor",
     "gate_vpn_local": "Cihazda test",
+    "gate_local_connect_time": "Bağlantı süresi {ms} ms",
     "gate_local_probe_empty": "Henüz geçen sunucu yok",
     'gate_servers': 'Kullanılabilir sunucular',
     'gate_source_metrics':
@@ -1165,6 +1175,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_only_passed":
         "Показаны только серверы, прошедшие проверку на этом устройстве",
     "gate_vpn_local": "Проверка на устройстве",
+    "gate_local_connect_time": "Время подключения {ms} ms",
     "gate_local_probe_empty": "Пока ни один сервер не прошёл проверку",
     'gate_servers': 'Доступные серверы',
     'gate_source_metrics':
@@ -1281,6 +1292,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_only_passed":
         "Nur Server, die auf diesem Gerät bestanden haben",
     "gate_vpn_local": "Test auf dem Gerät",
+    "gate_local_connect_time": "Verbindungszeit {ms} ms",
     "gate_local_probe_empty": "Noch kein Server bestanden",
     'gate_servers': 'Verfügbare Server',
     'gate_source_metrics':
@@ -1392,6 +1404,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_only_passed":
         "Hanya menampilkan server yang lolos di perangkat ini",
     "gate_vpn_local": "Uji di perangkat",
+    "gate_local_connect_time": "Waktu koneksi {ms} ms",
     "gate_local_probe_empty": "Belum ada server yang lolos",
     'gate_servers': 'Server yang tersedia',
     'gate_source_metrics':
@@ -1504,6 +1517,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_only_passed":
         "Visualizzazione dei soli server superati su questo dispositivo",
     "gate_vpn_local": "Prova sul dispositivo",
+    "gate_local_connect_time": "Tempo di connessione {ms} ms",
     "gate_local_probe_empty": "Nessun server ha ancora superato la prova",
     'gate_servers': 'Server disponibili',
     'gate_source_metrics':
@@ -1617,6 +1631,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_only_passed":
         "Wyświetlane są tylko serwery, które przeszły test na tym urządzeniu",
     "gate_vpn_local": "Test na urządzeniu",
+    "gate_local_connect_time": "Czas połączenia {ms} ms",
     "gate_local_probe_empty": "Żaden serwer jeszcze nie przeszedł testu",
     'gate_servers': 'Dostępne serwery',
     'gate_source_metrics':
@@ -1731,6 +1746,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_only_passed":
         "Показано лише сервери, що пройшли перевірку на цьому пристрої",
     "gate_vpn_local": "Перевірка на пристрої",
+    "gate_local_connect_time": "Час підключення {ms} ms",
     "gate_local_probe_empty": "Ще жоден сервер не пройшов перевірку",
     'gate_servers': 'Доступні сервери',
     'gate_source_metrics':
@@ -1842,6 +1858,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_only_passed":
         "Chỉ hiển thị máy chủ đạt trên thiết bị này",
     "gate_vpn_local": "Kiểm tra trên thiết bị",
+    "gate_local_connect_time": "Thời gian kết nối {ms} ms",
     "gate_local_probe_empty": "Chưa có máy chủ nào đạt",
     'gate_servers': 'Máy chủ có thể chọn',
     'gate_source_metrics':
@@ -1953,6 +1970,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_show_all": "แสดงเซิร์ฟเวอร์ทั้งหมด",
     "gate_local_probe_only_passed": "แสดงเฉพาะเซิร์ฟเวอร์ที่ผ่านบนอุปกรณ์นี้",
     "gate_vpn_local": "การทดสอบบนอุปกรณ์",
+    "gate_local_connect_time": "เวลาในการเชื่อมต่อ {ms} ms",
     "gate_local_probe_empty": "ยังไม่มีเซิร์ฟเวอร์ที่ผ่าน",
     'gate_servers': 'เซิร์ฟเวอร์ที่เลือกได้',
     'gate_source_metrics':
@@ -2059,6 +2077,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_show_all": "إظهار كل الخوادم",
     "gate_local_probe_only_passed": "عرض الخوادم التي نجحت على هذا الجهاز فقط",
     "gate_vpn_local": "اختبار على الجهاز",
+    "gate_local_connect_time": "وقت الاتصال {ms} ms",
     "gate_local_probe_empty": "لم ينجح أي خادم بعد",
     'gate_servers': 'الخوادم المتاحة',
     'gate_source_metrics':
@@ -2169,6 +2188,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_only_passed":
         "فقط سرورهایی که روی این دستگاه قبول شدند نمایش داده می‌شوند",
     "gate_vpn_local": "آزمایش روی دستگاه",
+    "gate_local_connect_time": "زمان اتصال {ms} ms",
     "gate_local_probe_empty": "هنوز سروری قبول نشده است",
     'gate_servers': 'سرورهای در دسترس',
     'gate_source_metrics':
@@ -2274,8 +2294,9 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_local_probe_show_all": "顯示全部伺服器",
     "gate_local_probe_only_passed": "只顯示在本機測通的伺服器",
     "gate_vpn_local": "本機測試",
+    "gate_local_connect_time": "連線耗時 {ms} ms",
     "gate_local_probe_empty": "還沒有伺服器測通",
-    'gate_servers': '可選擇的伺服器',
+    'gate_servers': '本機測通伺服器',
     'gate_source_metrics': '評分、Ping 和速度由 VPN Gate 提供，連接測試在遠端進行，也可以本機測試。',
     "gate_country": "國家／地區",
     "gate_all_countries": "全部國家／地區",

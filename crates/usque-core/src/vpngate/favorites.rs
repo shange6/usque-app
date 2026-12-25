@@ -667,6 +667,16 @@ impl CatalogueStore {
         // Local tunnel tests merge before ordering so the status and latency
         // sorts already reflect this device's own results.
         self.apply_local_probes(&mut list.servers);
+        if query.local_verified_only {
+            // Only nodes verified by this device's own tunnel test are shown;
+            // remote mirror results and untested nodes never appear here.
+            list.servers.retain(|s| {
+                s.pool
+                    .as_ref()
+                    .and_then(|pool| pool.local_probe.as_deref())
+                    .is_some_and(|local| local.status == VpnProbeStatus::Verified)
+            });
+        }
         if query.favorites_only {
             list.servers.sort_by(|a, b| {
                 b.favorite

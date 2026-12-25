@@ -189,12 +189,14 @@ of the selected WARP account.
 VPN Gate uses the same **Apply changes** and **Apply and reconnect** actions.
 Preparing a node configuration shows progress and **Cancel** in the apply bar;
 failed preparation or application keeps the requested selection available for
-review and retry. Refresh sits beside the available-server heading, above the
-list's collection time.
+review and retry. Refresh sits beside the locally-verified-server heading;
+the list only shows nodes that passed this device's tunnel test, with the
+measured end-to-end connection time on each row.
 
 VPN Gate 同样使用“应用修改”和“应用并重新连接”。准备节点配置时，应用栏显示
-进度及“取消”；准备或应用失败后，保留待应用的选择供检查和重试。刷新操作位于
-“可选服务器”标题旁，下方显示列表采集时间。
+进度及“取消”；准备或应用失败后，保留待应用的选择供检查和重试。刷新与“本机测试”
+位于“本机测通服务器”标题旁；列表只显示经过本机测试且测通的服务器，并在每行
+标出实测连接耗时。
 
 ## HTTP and SOCKS5 exits / HTTP 与 SOCKS5 出口
 

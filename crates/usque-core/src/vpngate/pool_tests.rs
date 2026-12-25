@@ -848,3 +848,42 @@ fn udp_selections_are_rejected_in_l4_proxy_mode() {
         }
     }
 }
+
+#[test]
+fn local_verified_only_lists_only_nodes_passed_on_this_device() {
+    let f = Fixture::new();
+    let p = f.pool();
+    let directory = tempfile::tempdir().unwrap();
+    let store = CatalogueStore::new(directory.path());
+    store.save_pool(&p, 42, RAW_URL, false).unwrap();
+    let all = store.list(&ListQuery::default()).unwrap();
+    assert!(all.total > 1);
+    let mut passed = all.servers[0].clone();
+    let mut failed = all.servers[1].clone();
+    store
+        .record_local_probe(&passed, &LocalProbeOutcome::verified(1234))
+        .unwrap();
+    store
+        .record_local_probe(&failed, &LocalProbeOutcome::failed("openvpn"))
+        .unwrap();
+    let verified = store
+        .list(&ListQuery {
+            local_verified_only: true,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(verified.total, 1);
+    assert_eq!(verified.servers[0].id, passed.id);
+    let pool = verified.servers[0].pool.as_ref().unwrap();
+    assert_eq!(pool.vpn_status, VpnProbeStatus::Verified);
+    assert_eq!(pool.vpn_https_ms, Some(1234));
+    // A changed configuration invalidates the local pass and hides the node.
+    passed.config_sha256 = format!("{:064x}", 99);
+    let verified = store
+        .list(&ListQuery {
+            local_verified_only: true,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(verified.total, 0);
+}

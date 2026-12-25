@@ -901,7 +901,7 @@ void main() {
     },
   );
   testWidgets(
-    'local probe shows progress and only passing servers until show all',
+    'local probe shows progress and only locally verified servers',
     (tester) async {
       final engine = GateEngine()
         ..nodes = const [
@@ -928,24 +928,20 @@ void main() {
         find.byKey(const ValueKey('vpn-gate-local-probe-progress')),
         findsOneWidget,
       );
-      expect(find.text('Tested 3 · Passed 1/50'), findsOneWidget);
+      expect(find.text('Tested 3 · Passed 1/30'), findsOneWidget);
       expect(find.text('JP · 203.0.113.7'), findsWidgets);
       expect(find.text('JP · 203.0.113.8'), findsNothing);
-      final showAll = find.byKey(
-        const ValueKey('vpn-gate-local-probe-show-all'),
-      );
-      expect(showAll, findsOneWidget);
-      await tester.tap(showAll);
-      await tester.pump();
-      await tester.pump();
-      // Leaving the view cancels the running test and restores the list.
-      expect(engine.probeCalls.last.cancel, isTrue);
-      await showGateControl(tester, find.text('JP · 203.0.113.8'));
-      expect(find.text('JP · 203.0.113.8'), findsWidgets);
       expect(
         find.byKey(const ValueKey('vpn-gate-local-probe-show-all')),
         findsNothing,
       );
+      // Changing a filter cancels the running probe; no all-servers view exists.
+      final sort = find.byKey(const ValueKey('vpn-gate-sort-score'));
+      await showGateControl(tester, sort);
+      await tester.tap(sort);
+      await tester.pump();
+      await tester.pump();
+      expect(engine.probeCalls.last.cancel, isTrue);
       await tester.pumpWidget(const SizedBox());
     },
   );

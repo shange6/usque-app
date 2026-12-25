@@ -1549,8 +1549,9 @@ pub async fn probe_vpn_gate_tunnel(
     if !matches!(warp.health_snapshot(), RuntimeHealth::Connected { .. }) {
         return LocalProbeOutcome::environment("warp");
     }
-    let deadline = Instant::now() + LOCAL_PROBE_HANDSHAKE_TIMEOUT;
-    let started = GateDriver::start_attempt(
+    let started = Instant::now();
+    let deadline = started + LOCAL_PROBE_HANDSHAKE_TIMEOUT;
+    let started_attempt = GateDriver::start_attempt(
         prepared,
         warp.clone(),
         crate::NetworkQualityTelemetry::default(),
@@ -1563,7 +1564,7 @@ pub async fn probe_vpn_gate_tunnel(
         None,
     )
     .await;
-    let (mut driver, tunnel, network) = match started {
+    let (mut driver, tunnel, network) = match started_attempt {
         Ok(started) => started,
         Err(_) if cancel.is_cancelled() => return LocalProbeOutcome::failed("openvpn"),
         Err(_) if !matches!(warp.health_snapshot(), RuntimeHealth::Connected { .. }) => {
@@ -1602,14 +1603,15 @@ pub async fn probe_vpn_gate_tunnel(
     };
     driver.admit();
     let https_cancel = cancel.child_token();
-    let https_started = Instant::now();
     let https = tokio::time::timeout(
         LOCAL_PROBE_HTTPS_TIMEOUT,
         frontend.internal_network().probe_https_204(&https_cancel),
     )
     .await;
+    // Report the real end-to-end connection time: OpenVPN handshake plus
+    // frontend setup plus the in-tunnel HTTPS 204 check, not just HTTPS.
     let outcome = match https {
-        Ok(Ok(())) => LocalProbeOutcome::verified(https_started.elapsed().as_millis() as u64),
+        Ok(Ok(())) => LocalProbeOutcome::verified(started.elapsed().as_millis() as u64),
         _ if cancel.is_cancelled() => LocalProbeOutcome::failed("https"),
         _ if !matches!(warp.health_snapshot(), RuntimeHealth::Connected { .. }) => {
             LocalProbeOutcome::environment("warp")

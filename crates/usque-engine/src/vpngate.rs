@@ -383,6 +383,8 @@ impl ControlService {
             include_unsupported: request.include_unsupported,
             favorites_only: request.favorites_only,
             status_only: request.status_only,
+            // The VPN Gate server list shows only nodes verified on this device.
+            local_verified_only: true,
             sort: ListSort::parse(&request.sort),
         };
         let store = CatalogueStore::new(&self.cache_dir);
@@ -533,6 +535,9 @@ impl ControlService {
             loop {
                 let page = store.list(&ListQuery {
                     offset: all.len(),
+                    // Candidate collection must walk the full pool, not the
+                    // locally verified view shown in the UI.
+                    local_verified_only: false,
                     ..query.clone()
                 })?;
                 let total = page.total;

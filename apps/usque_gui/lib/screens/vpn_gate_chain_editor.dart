@@ -147,10 +147,13 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
   String? _fetchError, _saveError;
 
   /// On-device tunnel test: progress plus the only-passing-servers view.
+  /// The directory itself only contains nodes verified on this device; during
+  /// a run, passing nodes appear live as the test discovers them.
   VpnGateLocalProbeProgress _probeProgress = const VpnGateLocalProbeProgress();
-  bool _probeView = false;
   List<VpnGateServer> get _visibleServers =>
-      _probeView ? _probeProgress.passedServers : _directory.servers;
+      _probeProgress.running && _probeProgress.passedServers.isNotEmpty
+          ? _probeProgress.passedServers
+          : _directory.servers;
   VpnGateSettings get _stored => VpnGateChainEditor.chainBaseline(_profile);
 
   /// L4 mode has no UDP chain transport, so UDP nodes cannot be used there.
@@ -394,7 +397,6 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
 
   Future<void> _startLocalProbe() async {
     setState(() {
-      _probeView = true;
       _probeProgress = const VpnGateLocalProbeProgress(stage: 'checking_warp');
       _fetchError = null;
     });
@@ -431,11 +433,9 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
     }
   }
 
-  /// Changing the filter leaves the only-passing view; a running test is
-  /// cancelled because its list no longer matches the screen.
-  void _exitProbeView() {
-    if (!_probeView && !_probeProgress.running) return;
-    _probeView = false;
+  /// Changing the filter cancels a running test because its candidate list
+  /// no longer matches the screen.
+  void _cancelProbeForFilterChange() {
     if (_probeProgress.running) unawaited(_cancelLocalProbe());
   }
 
@@ -888,10 +888,6 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
           : refreshing
           ? _cancelRefresh
           : _refresh;
-      final now = widget.now();
-      final fetchedAt = _directory.sourceFetchedAt;
-      final age = fetchedAt == null ? null : now.difference(fetchedAt);
-      final theme = Theme.of(context);
       final slivers = <Widget>[
         SliverToBoxAdapter(
           child: FocusTraversalGroup(
@@ -899,8 +895,6 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
               key: const ValueKey('chain-gate-directory'),
               title: strings.get('gate_servers'),
               gap: 12,
-              subtitle:
-                  '${strings.get('gate_source_metrics')} ${strings.get('gate_tcp_scope')}',
               // Refresh belongs to the list it updates, beside its heading.
               trailing: Wrap(
                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -920,26 +914,6 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
                 ],
               ),
               children: [
-                Text(
-                  key: const ValueKey('vpn-gate-list-age'),
-                  '${strings.get('gate_source_fetched')}: ${vpnGateObservationAge(fetchedAt, now, strings)}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                if (age != null && age > const Duration(hours: 3))
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: InlineStatus(
-                      label: strings.get(
-                        age > const Duration(hours: 24)
-                            ? 'gate_source_very_old'
-                            : 'gate_source_old',
-                      ),
-                      tone: StatusTone.warning,
-                    ),
-                  ),
-                const SizedBox(height: 16),
                 if (_fetchError != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
@@ -956,7 +930,7 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
                   country: _country,
                   countries: _directory.countries,
                   onScopeChanged: (favorites) {
-                    _exitProbeView();
+                    _cancelProbeForFilterChange();
                     setState(() {
                       _favoritesOnly = favorites;
                       _country = 'ALL';
@@ -971,7 +945,7 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
                   onCountryChanged: _saving
                       ? null
                       : (country) {
-                          _exitProbeView();
+                          _cancelProbeForFilterChange();
                           setState(() {
                             _country = country;
                             _offset = 0;
@@ -983,7 +957,7 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
                   onSortChanged: _saving
                       ? null
                       : (sort) {
-                          _exitProbeView();
+                          _cancelProbeForFilterChange();
                           setState(() {
                             _sort = sort;
                             _offset = 0;
@@ -1000,11 +974,11 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
                     padding: const EdgeInsets.symmetric(vertical: 24),
                     child: Text(
                       strings.get(
-                        _probeView
-                            ? 'gate_local_probe_empty'
+                        _probeProgress.running
+                            ? 'gate_local_probe_checking'
                             : _favoritesOnly
                             ? 'gate_favorites_empty'
-                            : 'gate_empty',
+                            : 'gate_local_probe_empty',
                       ),
                     ),
                   ),
@@ -1028,7 +1002,7 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
           child: PanelStack(
             spacing: 28,
             children: [
-              if (!_probeView)
+              if (!_probeProgress.running)
                 Wrap(
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -1233,32 +1207,13 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
             .replaceAll('{stage}', progress.error ?? ''),
       _ => null,
     };
-    if (!_probeView) return const SizedBox.shrink();
+    if (status == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 12,
-        runSpacing: 4,
-        children: [
-          if (_probeView && status != null)
-            Text(key: const ValueKey('vpn-gate-local-probe-progress'), status),
-          if (_probeView)
-            Text(
-              strings.get('gate_local_probe_only_passed'),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          if (_probeView)
-            TextButton(
-              key: const ValueKey('vpn-gate-local-probe-show-all'),
-              onPressed: () {
-                _exitProbeView();
-                setState(() {});
-                unawaited(_load());
-              },
-              child: Text(strings.get('gate_local_probe_show_all')),
-            ),
-        ],
+      child: Text(
+        key: const ValueKey('vpn-gate-local-probe-progress'),
+        status,
+        style: Theme.of(context).textTheme.bodySmall,
       ),
     );
   }
