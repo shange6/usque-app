@@ -189,21 +189,22 @@ large text sizes.
 
 Source ratings, ping and speed come from VPN Gate, not from your device.
 
-**Test on this device** runs the same tunnel test locally. It walks the list
-exactly as the current country, sort and favorites filters order it, eight
-probes at a time over the shared WARP underlay (the live session's, or a
-headless session like a catalogue refresh), and stops as soon as fifty
-servers pass, at most five hundred are tested, or the list ends. While it
-runs the page shows progress and only the passing servers, in list order;
-**Show all servers** or changing a filter leaves that view and cancels the
-run. One failure marks the node failed immediately, with no retry. Before the
-run, the device checks its own WARP path with the same HTTPS request; a WARP
-or configuration-fetch failure aborts the run as an environment problem and
-marks nothing. UDP nodes under the L4 data plane are skipped, not failed.
-Results are stored only on the device, keyed by node and configuration hash,
-so a changed configuration discards the old result; they join the remote
-results as a third source under the same newest-decisive-result rule and are
-never uploaded. A local pass is the strongest signal available, but it still
+**Test on this device** runs the same tunnel test locally. It walks the full
+candidate list in the current country, sort and favorites order, eight probes
+at a time over the shared WARP underlay (the live session's, or a headless
+session like a catalogue refresh), and stops as soon as thirty servers pass,
+at most five hundred are tested, or the list ends. While it runs the page
+shows progress and the passing servers discovered so far, in list order;
+changing a filter cancels the run. One failure marks the node failed
+immediately, with no retry. Before the run, the device checks its own WARP
+path with the same HTTPS request; a WARP or configuration-fetch failure aborts
+the run as an environment problem and marks nothing. UDP nodes under the L4
+data plane are skipped, not failed. Results are stored only on the device,
+keyed by node and configuration hash, so a changed configuration discards the
+old result; a local result is authoritative on this device and overrides
+remote scheduled/sweep results. The server list only shows nodes that passed
+this device's local tunnel test, with their measured end-to-end connect time;
+nodes that failed locally are hidden. Results are never uploaded. A local pass
 only proves the tunnel worked at test time.
 
 Tunnel tests also run remotely: the mirror's scheduled test (`vpn_probe`) and batch

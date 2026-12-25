@@ -153,11 +153,9 @@ jobs:
         run: |
           Set-StrictMode -Version Latest
           $ErrorActionPreference = "Stop"
-          $engineSource = Join-Path $env:USQUE_FLUTTER_ENGINE_ROOT "flutter/engine/src"
-          $engineRecipe = Get-Content ../../tool/flutter_windows_engine_manifest.json -Raw | ConvertFrom-Json
-          $localEngine = $engineRecipe.architectures.x64
-          $engineArguments = @("--local-engine-src-path=$engineSource", "--local-engine=$localEngine", "--local-engine-host=$localEngine")
-          flutter --suppress-analytics @engineArguments test test/vpngate_test.dart test/localization_coverage_test.dart
+          # Widget tests use the stock SDK flutter_tester; the restored local
+          # engine package only contains Windows desktop artifacts.
+          flutter --suppress-analytics test --no-pub test/vpngate_test.dart test/localization_coverage_test.dart
           if ($LASTEXITCODE -ne 0) { throw "VPN Gate UI or localization tests failed." }
 
       - name: Stage portable payload and create portable zip
