@@ -509,13 +509,15 @@ class DesktopEngineClient
     bool unknownCountry = false,
     bool favoritesOnly = false,
     VpnGateSort sort = VpnGateSort.status,
+    int target = 30,
   }) => _serialized(() async {
     final request = ControlPayloadWriter()
       ..boolean(1, cancel)
       ..string(2, countryCode ?? '')
       ..boolean(3, unknownCountry)
       ..boolean(4, favoritesOnly)
-      ..string(5, sort.wireName);
+      ..string(5, sort.wireName)
+      ..unsigned(6, target);
     await _request(55, request.takeBytes());
   });
   @override

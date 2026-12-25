@@ -9,8 +9,9 @@ mod profile;
 mod transfer;
 pub use favorites::{FavoriteMetadata, NodeAction, NodeProgress, NodeRequest};
 pub use local_probe::{
-    LOCAL_PROBE_CONCURRENCY, LOCAL_PROBE_MAX_TESTED, LOCAL_PROBE_TARGET, LocalProbeOutcome,
-    LocalProbeProgress, LocalProbeRun, run_local_probe,
+    LOCAL_PROBE_CONCURRENCY, LOCAL_PROBE_MAX_TESTED, LOCAL_PROBE_TARGET, LOCAL_PROBE_TARGET_MAX,
+    LOCAL_PROBE_TARGET_MIN, LOCAL_PROBE_TARGET_STEP, LocalProbeOutcome, LocalProbeProgress,
+    LocalProbeRun, normalize_local_probe_target, run_local_probe,
 };
 pub use pool::{MAX_CONFIG_JSON_BYTES, MAX_INDEX_BYTES, PoolCatalogue, PoolIndex, PoolMetadata};
 pub use probe::{ListSort, VpnProbeResult, VpnProbeStatus};

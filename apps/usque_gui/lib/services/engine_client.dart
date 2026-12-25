@@ -467,6 +467,7 @@ abstract interface class VpnGateClient {
     bool unknownCountry = false,
     bool favoritesOnly = false,
     VpnGateSort sort = VpnGateSort.status,
+    int target = 30,
   });
 }
 
@@ -878,6 +879,7 @@ class MethodChannelEngineClient
     bool unknownCountry = false,
     bool favoritesOnly = false,
     VpnGateSort sort = VpnGateSort.status,
+    int target = 30,
   }) async {
     await _invoke<Object?>('localProbeVpnGate', {
       'cancel': cancel,
@@ -885,6 +887,7 @@ class MethodChannelEngineClient
       'unknown_country': unknownCountry,
       'favorites_only': favoritesOnly,
       'sort': sort.wireName,
+      'local_probe_target': target,
     });
   }
 

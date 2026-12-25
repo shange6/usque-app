@@ -110,6 +110,8 @@ const kVpnGateEn = <String, String>{
   "gate_connecting_server": "Connecting to VPN Gate",
   'gate_negotiating': 'Connecting to VPN Gate',
   "gate_configuring_network": "Applying network settings",
+  "gate_local_probe_target": "Stop after",
+  "gate_local_probe_target_count": "{count} servers",
 };
 
 const kVpnGateCatalogs = <String, Map<String, String>>{
@@ -216,6 +218,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "正在连接 VPN Gate",
     'gate_negotiating': '正在建立 VPN Gate 连接',
     "gate_configuring_network": "正在应用网络配置",
+    "gate_local_probe_target": "测通达到",
+    "gate_local_probe_target_count": "{count} 台服务器",
   },
   "zh_TW": {
     "gate_enabled_idle": "已啟用 · 未連線",
@@ -319,6 +323,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "正在連線 VPN Gate",
     'gate_negotiating': '正在建立 VPN Gate 連線',
     "gate_configuring_network": "正在套用網路設定",
+    "gate_local_probe_target": "測通達到",
+    "gate_local_probe_target_count": "{count} 台伺服器",
   },
   "ja": {
     "gate_enabled_idle": "有効 · 未接続",
@@ -423,6 +429,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "VPN Gate に接続中",
     'gate_negotiating': 'VPN Gate に接続しています',
     "gate_configuring_network": "ネットワーク設定を適用中",
+    "gate_local_probe_target": "合格件数",
+    "gate_local_probe_target_count": "{count} 台",
   },
   "ko": {
     "gate_enabled_idle": "활성화됨 · 연결 안 됨",
@@ -527,6 +535,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "VPN Gate 연결 중",
     'gate_negotiating': 'VPN Gate 연결 중',
     "gate_configuring_network": "네트워크 설정 적용 중",
+    "gate_local_probe_target": "통과 기준",
+    "gate_local_probe_target_count": "{count}대",
   },
   "es": {
     "gate_enabled_idle": "Activado · sin conectar",
@@ -640,6 +650,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "Conectando a VPN Gate",
     'gate_negotiating': 'Estableciendo conexión con VPN Gate',
     "gate_configuring_network": "Aplicando ajustes de red",
+    "gate_local_probe_target": "Detener tras",
+    "gate_local_probe_target_count": "{count} servidores",
   },
   "pt": {
     "gate_enabled_idle": "Ativado · sem conexão",
@@ -753,6 +765,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "Conectando ao VPN Gate",
     'gate_negotiating': 'Conectando ao VPN Gate',
     "gate_configuring_network": "Aplicando configurações de rede",
+    "gate_local_probe_target": "Parar após",
+    "gate_local_probe_target_count": "{count} servidores",
   },
   "fr": {
     "gate_enabled_idle": "Activé · non connecté",
@@ -865,6 +879,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "Connexion à VPN Gate",
     'gate_negotiating': 'Connexion à VPN Gate',
     "gate_configuring_network": "Application des paramètres réseau",
+    "gate_local_probe_target": "Arrêter après",
+    "gate_local_probe_target_count": "{count} serveurs",
   },
   "nl": {
     "gate_enabled_idle": "Ingeschakeld · niet verbonden",
@@ -978,6 +994,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "Verbinden met VPN Gate",
     'gate_negotiating': 'Verbinding met VPN Gate maken',
     "gate_configuring_network": "Netwerkinstellingen toepassen",
+    "gate_local_probe_target": "Stoppen na",
+    "gate_local_probe_target_count": "{count} stuks",
   },
   "tr": {
     "gate_enabled_idle": "Etkin · bağlı değil",
@@ -1090,6 +1108,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "VPN Gate bağlantısı kuruluyor",
     'gate_negotiating': 'VPN Gate bağlantısı kuruluyor',
     "gate_configuring_network": "Ağ ayarları uygulanıyor",
+    "gate_local_probe_target": "Durma eşiği",
+    "gate_local_probe_target_count": "{count} sunucu",
   },
   "ru": {
     "gate_enabled_idle": "Включено · не подключено",
@@ -1205,6 +1225,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "Подключение к VPN Gate",
     'gate_negotiating': 'Установка соединения с VPN Gate',
     "gate_configuring_network": "Применение настроек сети",
+    "gate_local_probe_target": "Остановить после",
+    "gate_local_probe_target_count": "{count} серверов",
   },
   "de": {
     "gate_enabled_idle": "Aktiviert · nicht verbunden",
@@ -1322,6 +1344,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "Verbindung mit VPN Gate wird hergestellt",
     'gate_negotiating': 'VPN-Gate-Verbindung wird hergestellt',
     "gate_configuring_network": "Netzwerkeinstellungen werden angewendet",
+    "gate_local_probe_target": "Stoppen nach",
+    "gate_local_probe_target_count": "{count} Server",
   },
   "id": {
     "gate_enabled_idle": "Diaktifkan · belum terhubung",
@@ -1434,6 +1458,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "Menghubungkan ke VPN Gate",
     'gate_negotiating': 'Menghubungkan ke VPN Gate',
     "gate_configuring_network": "Menerapkan pengaturan jaringan",
+    "gate_local_probe_target": "Hentikan setelah",
+    "gate_local_probe_target_count": "{count} server",
   },
   "it": {
     "gate_enabled_idle": "Attivo · non connesso",
@@ -1547,6 +1573,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "Connessione a VPN Gate",
     'gate_negotiating': 'Connessione a VPN Gate',
     "gate_configuring_network": "Applicazione delle impostazioni di rete",
+    "gate_local_probe_target": "Ferma dopo",
+    "gate_local_probe_target_count": "{count} server",
   },
   "pl": {
     "gate_enabled_idle": "Włączono · brak połączenia",
@@ -1661,6 +1689,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "Łączenie z VPN Gate",
     'gate_negotiating': 'Nawiązywanie połączenia z VPN Gate',
     "gate_configuring_network": "Stosowanie ustawień sieci",
+    "gate_local_probe_target": "Zatrzymaj po",
+    "gate_local_probe_target_count": "{count} serwerów",
   },
   "uk": {
     "gate_enabled_idle": "Увімкнено · не підключено",
@@ -1776,6 +1806,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "Підключення до VPN Gate",
     'gate_negotiating': 'Установлення з’єднання VPN Gate',
     "gate_configuring_network": "Застосування налаштувань мережі",
+    "gate_local_probe_target": "Зупинити після",
+    "gate_local_probe_target_count": "{count} серверів",
   },
   "vi": {
     "gate_enabled_idle": "Đã bật · chưa kết nối",
@@ -1887,6 +1919,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "Đang kết nối VPN Gate",
     'gate_negotiating': 'Đang thiết lập kết nối VPN Gate',
     "gate_configuring_network": "Đang áp dụng cài đặt mạng",
+    "gate_local_probe_target": "Dừng sau",
+    "gate_local_probe_target_count": "{count} máy chủ",
   },
   "th": {
     "gate_enabled_idle": "เปิดใช้งาน · ยังไม่เชื่อมต่อ",
@@ -1997,6 +2031,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "กำลังเชื่อมต่อ VPN Gate",
     'gate_negotiating': 'กำลังสร้างการเชื่อมต่อ VPN Gate',
     "gate_configuring_network": "กำลังใช้การตั้งค่าเครือข่าย",
+    "gate_local_probe_target": "หยุดหลังจาก",
+    "gate_local_probe_target_count": "{count} เซิร์ฟเวอร์",
   },
   "ar": {
     "gate_enabled_idle": "مفعّل · غير متصل",
@@ -2106,6 +2142,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "جارٍ الاتصال بـ VPN Gate",
     'gate_negotiating': 'جارٍ إنشاء اتصال VPN Gate',
     "gate_configuring_network": "جارٍ تطبيق إعدادات الشبكة",
+    "gate_local_probe_target": "التوقف بعد",
+    "gate_local_probe_target_count": "{count} خوادم",
   },
   "fa": {
     "gate_enabled_idle": "فعال · متصل نیست",
@@ -2217,6 +2255,8 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "در حال اتصال به VPN Gate",
     'gate_negotiating': 'در حال برقراری اتصال VPN Gate',
     "gate_configuring_network": "در حال اعمال تنظیمات شبکه",
+    "gate_local_probe_target": "توقف پس از",
+    "gate_local_probe_target_count": "{count} سرور",
   },
   "zh_HK": {
     "gate_enabled_idle": "已啟用 · 未連線",
@@ -2320,5 +2360,7 @@ const kVpnGateCatalogs = <String, Map<String, String>>{
     "gate_connecting_server": "正在連線 VPN Gate",
     'gate_negotiating': '正在建立 VPN Gate 連接',
     "gate_configuring_network": "正在套用網絡設定",
+    "gate_local_probe_target": "測通達到",
+    "gate_local_probe_target_count": "{count} 台伺服器",
   },
 };

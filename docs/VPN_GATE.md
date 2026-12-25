@@ -192,10 +192,13 @@ Source ratings, ping and speed come from VPN Gate, not from your device.
 **Test on this device** runs the same tunnel test locally. It walks the full
 candidate list in the current country, sort and favorites order, eight probes
 at a time over the shared WARP underlay (the live session's, or a headless
-session like a catalogue refresh), and stops as soon as thirty servers pass,
-at most five hundred are tested, or the list ends. While it runs the page
-shows progress and the passing servers discovered so far, in list order;
-changing a filter cancels the run. One failure marks the node failed
+session like a catalogue refresh), and stops as soon as the configured number
+of servers passes (10 to 100 in steps of 10, default 30), at most five hundred
+are tested, or the list ends. The pass target is chosen beside the filters and
+saved on this device. Switching between **Favorites** and the full pool keeps
+the country, sort and remembered page position for each scope. While a run is
+active the page shows progress and the passing servers discovered so far, in
+list order; changing a filter cancels the run. One failure marks the node failed
 immediately, with no retry. Before the run, the device checks its own WARP
 path with the same HTTPS request; a WARP or configuration-fetch failure aborts
 the run as an environment problem and marks nothing. UDP nodes under the L4

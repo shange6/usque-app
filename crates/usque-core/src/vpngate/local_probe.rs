@@ -20,11 +20,28 @@ use tokio_util::sync::CancellationToken;
 
 /// Concurrent tunnel tests in one run.
 pub const LOCAL_PROBE_CONCURRENCY: usize = 8;
-/// A run stops as soon as this many nodes pass.
+/// Smallest configurable number of passing servers that stops a run.
+pub const LOCAL_PROBE_TARGET_MIN: usize = 10;
+/// Largest configurable number of passing servers that stops a run.
+pub const LOCAL_PROBE_TARGET_MAX: usize = 100;
+/// Step between configurable pass targets.
+pub const LOCAL_PROBE_TARGET_STEP: usize = 10;
+/// Default pass target, also used when a client does not specify one.
 pub const LOCAL_PROBE_TARGET: usize = 30;
 /// A run tests at most this many nodes, pass or fail. Skipped nodes (for
 /// example UDP nodes in L4 mode) do not consume the budget.
 pub const LOCAL_PROBE_MAX_TESTED: usize = 500;
+
+/// Normalizes a requested pass target into 10..=100 in ten-server steps.
+/// Zero means an older client omitted the field, so it keeps the default.
+pub fn normalize_local_probe_target(requested: u32) -> usize {
+    if requested == 0 {
+        return LOCAL_PROBE_TARGET;
+    }
+    let clamped = (requested as usize).clamp(LOCAL_PROBE_TARGET_MIN, LOCAL_PROBE_TARGET_MAX);
+    ((clamped / LOCAL_PROBE_TARGET_STEP) * LOCAL_PROBE_TARGET_STEP)
+        .max(LOCAL_PROBE_TARGET_MIN)
+}
 
 /// Outcome of probing one node on this device.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -444,6 +461,50 @@ mod tests {
         assert_eq!(peak.load(Ordering::SeqCst), LOCAL_PROBE_CONCURRENCY);
         assert_eq!(run.tested, 40);
         assert!(run.exhausted);
+    }
+
+    #[test]
+    fn configurable_target_is_clamped_and_stepped() {
+        assert_eq!(normalize_local_probe_target(0), LOCAL_PROBE_TARGET);
+        assert_eq!(normalize_local_probe_target(1), LOCAL_PROBE_TARGET_MIN);
+        assert_eq!(normalize_local_probe_target(9), 10);
+        assert_eq!(normalize_local_probe_target(10), 10);
+        assert_eq!(normalize_local_probe_target(25), 20);
+        assert_eq!(normalize_local_probe_target(30), 30);
+        assert_eq!(normalize_local_probe_target(55), 50);
+        assert_eq!(normalize_local_probe_target(100), LOCAL_PROBE_TARGET_MAX);
+        assert_eq!(normalize_local_probe_target(500), LOCAL_PROBE_TARGET_MAX);
+    }
+
+    #[tokio::test]
+    async fn custom_pass_targets_stop_the_run_at_the_boundary() {
+        for target in [LOCAL_PROBE_TARGET_MIN, 60, LOCAL_PROBE_TARGET_MAX] {
+            let (progress, receiver) = watch::channel(LocalProbeProgress::idle());
+            let run = run_local_probe(
+                candidates(400),
+                LOCAL_PROBE_CONCURRENCY,
+                target,
+                LOCAL_PROBE_MAX_TESTED,
+                &CancellationToken::new(),
+                &progress,
+                |server, _| async move {
+                    let index: usize = server.hostname[4..].parse().unwrap();
+                    if index.is_multiple_of(2) {
+                        LocalProbeOutcome::verified(100)
+                    } else {
+                        LocalProbeOutcome::failed("https")
+                    }
+                },
+            )
+            .await;
+            assert_eq!(run.passed.len(), target);
+            let progress = receiver.borrow().clone();
+            assert_eq!(progress.stage, "complete");
+            assert_eq!(progress.target, target);
+            assert_eq!(progress.passed, target);
+            assert_eq!(progress.passed_ids.len(), target);
+            assert!(!progress.exhausted);
+        }
     }
 
     #[tokio::test]

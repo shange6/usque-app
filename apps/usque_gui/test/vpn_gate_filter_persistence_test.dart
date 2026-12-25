@@ -96,11 +96,11 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('favorites scope persists and its country reset is written too', (
+  testWidgets('favorites scope keeps country, sort and the pool list', (
     tester,
   ) async {
     final engine = GateEngine();
-    await hostWithPreferences(tester, engine, {
+    final app = await hostWithPreferences(tester, engine, {
       'vpn_gate_country': 'JP',
       'vpn_gate_sort': 'latency',
     });
@@ -111,20 +111,64 @@ void main() {
 
     final preferences = await SharedPreferences.getInstance();
     expect(preferences.getBool('vpn_gate_favorites_only'), isTrue);
-    expect(preferences.getString('vpn_gate_country'), 'ALL');
-    // The sort choice is untouched by a scope change.
+    expect(preferences.getString('vpn_gate_country'), 'JP');
     expect(preferences.getString('vpn_gate_sort'), 'latency');
+    expect(find.byKey(const ValueKey('vpn-gate-country-JP')), findsOneWidget);
+    expect(engine.country, 'JP');
+
+    // Switching back to the full pool restores the same filters and list
+    // instead of resetting the country to all regions.
+    final pool = find.byKey(const ValueKey('vpn-gate-pool'));
+    await tester.ensureVisible(pool);
+    await tester.tap(pool);
+    await tester.pumpAndSettle();
+    expect(app.vpnGateFavoritesOnly, isFalse);
+    expect(app.vpnGateCountry, 'JP');
+    expect(app.vpnGateSort, VpnGateSort.latency);
+    expect(find.byKey(const ValueKey('vpn-gate-country-JP')), findsOneWidget);
+    expect(find.byKey(const ValueKey('vpn-gate-sort-latency')), findsOneWidget);
+    expect(engine.country, 'JP');
+    expect(engine.sorts.last, VpnGateSort.latency);
+    expect(
+      find.byKey(ValueKey('vpn-gate-node-${server.id}')),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox());
 
-    // Restarting lands back in the favorites scope.
+    // Restarting lands back in the pool scope with the same filters.
     final restartedEngine = GateEngine();
     final restarted = await hostWithPreferences(tester, restartedEngine, {
-      'vpn_gate_country': 'ALL',
+      'vpn_gate_country': 'JP',
       'vpn_gate_sort': 'latency',
-      'vpn_gate_favorites_only': true,
+      'vpn_gate_favorites_only': false,
     });
-    expect(restarted.vpnGateFavoritesOnly, isTrue);
-    expect(find.byKey(const ValueKey('vpn-gate-sort-field')), findsNothing);
+    expect(restarted.vpnGateFavoritesOnly, isFalse);
+    expect(restarted.vpnGateCountry, 'JP');
+    expect(find.byKey(const ValueKey('vpn-gate-sort-latency')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('persisted local probe target is restored and normalized', (
+    tester,
+  ) async {
+    final app = await hostWithPreferences(tester, GateEngine(), {
+      'vpn_gate_local_probe_target': 80,
+    });
+    expect(app.vpnGateLocalProbeTarget, 80);
+    final dropdown = find.descendant(
+      of: find.byKey(const ValueKey('vpn-gate-local-probe-target-field')),
+      matching: find.byType(DropdownButtonFormField<int>),
+    );
+    expect(
+      tester.widget<DropdownButtonFormField<int>>(dropdown).initialValue,
+      80,
+    );
+    await tester.pumpWidget(const SizedBox());
+
+    final invalid = await hostWithPreferences(tester, GateEngine(), {
+      'vpn_gate_local_probe_target': 37,
+    });
+    expect(invalid.vpnGateLocalProbeTarget, 30);
     await tester.pumpWidget(const SizedBox());
   });
 

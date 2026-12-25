@@ -150,6 +150,20 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
   /// The directory itself only contains nodes verified on this device; during
   /// a run, passing nodes appear live as the test discovers them.
   VpnGateLocalProbeProgress _probeProgress = const VpnGateLocalProbeProgress();
+  int _probeTarget = 30;
+  /// Page offset remembered per scope so switching between favorites and the
+  /// full pool restores the previous list position instead of starting over.
+  final Map<bool, int> _scopeOffsets = {false: 0, true: 0};
+  set _pageOffset(int value) {
+    _offset = value;
+    _scopeOffsets[_favoritesOnly] = value;
+  }
+
+  void _resetPageOffsets() {
+    _scopeOffsets[false] = 0;
+    _scopeOffsets[true] = 0;
+    _offset = 0;
+  }
   List<VpnGateServer> get _visibleServers =>
       _probeProgress.running && _probeProgress.passedServers.isNotEmpty
           ? _probeProgress.passedServers
@@ -215,7 +229,8 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
     _country = _controller.vpnGateCountry;
     _sort = _controller.vpnGateSort;
     _favoritesOnly = _controller.vpnGateFavoritesOnly;
-    _offset = 0;
+    _probeTarget = _controller.vpnGateLocalProbeTarget;
+    _resetPageOffsets();
     _directory =
         _controller.cachedVpnGateDirectory(
           favoritesOnly: _favoritesOnly,
@@ -320,7 +335,7 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
         return;
       }
       if (_offset > 0 && _offset >= value.total) {
-        _offset = 0;
+        _pageOffset = 0;
         await _load(refreshIfOld: refreshIfOld);
         return;
       }
@@ -408,6 +423,7 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
         unknownCountry: _country == 'UNKNOWN',
         favoritesOnly: _favoritesOnly,
         sort: _sort,
+        target: _probeTarget,
       );
       await _pollRefresh();
     } on Object catch (error) {
@@ -931,15 +947,14 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
                   countries: _directory.countries,
                   onScopeChanged: (favorites) {
                     _cancelProbeForFilterChange();
+                    _scopeOffsets[_favoritesOnly] = _offset;
                     setState(() {
                       _favoritesOnly = favorites;
-                      _country = 'ALL';
-                      _offset = 0;
+                      _pageOffset = _scopeOffsets[favorites] ?? 0;
                     });
-                    // Persist immediately, including the country reset, so
-                    // the restored list matches what is on screen now.
+                    // Keep country, sort and the remembered page offset for
+                    // each scope so switching back restores the original list.
                     unawaited(_controller.setVpnGateFavoritesOnly(favorites));
-                    unawaited(_controller.setVpnGateCountry('ALL'));
                     unawaited(_load());
                   },
                   onCountryChanged: _saving
@@ -948,7 +963,7 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
                           _cancelProbeForFilterChange();
                           setState(() {
                             _country = country;
-                            _offset = 0;
+                            _resetPageOffsets();
                           });
                           unawaited(_controller.setVpnGateCountry(country));
                           unawaited(_load());
@@ -960,12 +975,13 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
                           _cancelProbeForFilterChange();
                           setState(() {
                             _sort = sort;
-                            _offset = 0;
+                            _resetPageOffsets();
                           });
                           unawaited(_controller.setVpnGateSort(sort));
                           unawaited(_load());
                         },
                 ),
+                _localProbeTargetField(strings),
                 _localProbeControls(strings),
                 if (_loading || refreshing)
                   const LinearProgressIndicator(minHeight: 2),
@@ -1025,10 +1041,10 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
                               ? null
                               : () {
                                   setState(
-                                    () => _offset = (_offset - 50).clamp(
+                                    () => _pageOffset = (_offset - 50).clamp(
                                       0,
                                       _directory.total,
-                                    ),
+                                    ).toInt(),
                                   );
                                   unawaited(_load());
                                 },
@@ -1042,7 +1058,7 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
                                   _loading
                               ? null
                               : () {
-                                  setState(() => _offset += 50);
+                                  setState(() => _pageOffset = _offset + 50);
                                   unawaited(_load());
                                 },
                           icon: const Icon(LucideIcons.chevronRight),
@@ -1163,6 +1179,54 @@ class _VpnGateChainEditorState extends State<VpnGateChainEditor>
       );
     },
   );
+  Widget _localProbeTargetField(AppStrings strings) {
+    final disabled = _probeProgress.running || _saving;
+    return Padding(
+      key: const ValueKey('vpn-gate-local-probe-target-field'),
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Row(
+        children: [
+          Text(
+            strings.get('gate_local_probe_target'),
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: DropdownButtonFormField<int>(
+              key: ValueKey('vpn-gate-local-probe-target-$_probeTarget'),
+              initialValue: _probeTarget,
+              isExpanded: true,
+              style: FieldDropdown.valueStyle(context),
+              iconSize: FieldDropdown.iconSize,
+              decoration: FieldDropdown.decoration(context),
+              items: [
+                for (var target = 10; target <= 100; target += 10)
+                  DropdownMenuItem<int>(
+                    value: target,
+                    child: Text(
+                      strings
+                          .get('gate_local_probe_target_count')
+                          .replaceAll('{count}', '$target'),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: disabled
+                  ? null
+                  : (value) {
+                      if (value == null) return;
+                      setState(() => _probeTarget = value);
+                      unawaited(_controller.setVpnGateLocalProbeTarget(value));
+                    },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _localProbeButton(AppStrings strings) {
     final supported =
         _controller.engineCapabilities?.vpnGateLocalProbe ?? false;

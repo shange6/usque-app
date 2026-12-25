@@ -463,8 +463,9 @@ message RefreshVpnGateRequest {
 }
 
 // Starts or cancels an on-device tunnel test run over the filtered list in
-// list order. The run stops after 50 passes or 500 tested nodes; progress
-// and the passing servers ride on VpnGateDirectory.local_probe.
+// list order. The run stops after the requested passes (10..=100 in steps of
+// 10, default 30) or 500 tested nodes; progress and the passing servers ride
+// on VpnGateDirectory.local_probe.
 message VpnGateLocalProbeRequest {
   bool cancel = 1;
   string country_code = 2;
@@ -472,6 +473,8 @@ message VpnGateLocalProbeRequest {
   bool favorites_only = 4;
   // status (default), latency, score, or speed. Favorites keep saved order.
   string sort = 5;
+  // Passing servers that stop the run; zero keeps the default of 30.
+  uint32 target = 6;
 }
 
 message VpnGateLocalProbeProgress {

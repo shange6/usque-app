@@ -47,7 +47,7 @@ class GateEngine extends FakeEngineClient implements VpnGateClient {
   final favorites = <String, VpnGateServer>{};
   VpnGateNodeProgress nodeProgress = const VpnGateNodeProgress();
   VpnGateLocalProbeProgress probeProgress = const VpnGateLocalProbeProgress();
-  final probeCalls = <({bool cancel, String? country, bool favorites})>[];
+  final probeCalls = <({bool cancel, String? country, bool favorites, int target})>[];
   bool holdPreparation = false;
   final nodeRequests = <VpnGateNodeRequest>[];
   @override
@@ -150,11 +150,13 @@ class GateEngine extends FakeEngineClient implements VpnGateClient {
     bool unknownCountry = false,
     bool favoritesOnly = false,
     VpnGateSort sort = VpnGateSort.status,
+    int target = 30,
   }) async {
     probeCalls.add((
       cancel: cancel,
       country: countryCode,
       favorites: favoritesOnly,
+      target: target,
     ));
     probeProgress = cancel
         ? VpnGateLocalProbeProgress(
@@ -167,6 +169,7 @@ class GateEngine extends FakeEngineClient implements VpnGateClient {
             stage: 'running',
             tested: 3,
             passed: 1,
+            target: target,
             total: nodes.length,
             passedServers: [server],
           );
@@ -942,6 +945,45 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(engine.probeCalls.last.cancel, isTrue);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'local probe target is configurable from 10 to 100 in steps of 10',
+    (tester) async {
+      final engine = GateEngine();
+      final app = await host(tester, engine);
+      final targetField = find.byKey(
+        const ValueKey('vpn-gate-local-probe-target-field'),
+      );
+      await tester.ensureVisible(targetField);
+      final dropdown = find.descendant(
+        of: targetField,
+        matching: find.byType(DropdownButtonFormField<int>),
+      );
+      expect(
+        tester.widget<DropdownButtonFormField<int>>(dropdown).initialValue,
+        30,
+      );
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      expect(find.text('10 servers'), findsOneWidget);
+      expect(find.text('100 servers'), findsOneWidget);
+      expect(find.text('15 servers'), findsNothing);
+      await tester.tap(find.text('60 servers').last);
+      await tester.pumpAndSettle();
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.getInt('vpn_gate_local_probe_target'), 60);
+      expect(app.vpnGateLocalProbeTarget, 60);
+      final probe = find.byKey(const ValueKey('vpn-gate-local-probe'));
+      await tester.ensureVisible(probe);
+      await tester.tap(probe);
+      await tester.pump();
+      await tester.pump();
+      expect(engine.probeCalls.single.cancel, isFalse);
+      expect(engine.probeCalls.single.target, 60);
+      expect(find.text('Tested 3 · Passed 1/60'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );

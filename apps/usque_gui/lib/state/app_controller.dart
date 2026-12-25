@@ -507,6 +507,7 @@ class AppController extends ChangeNotifier {
     bool unknownCountry = false,
     bool favoritesOnly = false,
     VpnGateSort sort = VpnGateSort.status,
+    int target = 30,
   }) {
     final engine = _engine;
     if (engine is VpnGateClient &&
@@ -517,6 +518,7 @@ class AppController extends ChangeNotifier {
         unknownCountry: unknownCountry,
         favoritesOnly: favoritesOnly,
         sort: sort,
+        target: target,
       );
     }
     return Future.error(
@@ -800,6 +802,7 @@ class AppController extends ChangeNotifier {
   String vpnGateCountry = 'ALL';
   VpnGateSort vpnGateSort = VpnGateSort.status;
   bool vpnGateFavoritesOnly = false;
+  int vpnGateLocalProbeTarget = 30;
 
   /// The most recent editor-sized directory page, kept so re-entering the
   /// VPN Gate editor can show the previous list immediately while a fresh
@@ -1236,6 +1239,9 @@ class AppController extends ChangeNotifier {
     );
     vpnGateFavoritesOnly =
         _preferences?.getBool('vpn_gate_favorites_only') ?? false;
+    vpnGateLocalProbeTarget = _normalizedVpnGateLocalProbeTarget(
+      _preferences?.getInt('vpn_gate_local_probe_target'),
+    );
     final startupEngine = _engine;
     final progressiveStartup =
         defaultTargetPlatform == TargetPlatform.linux &&
@@ -3134,6 +3140,7 @@ class AppController extends ChangeNotifier {
           vpnGateCountry = 'ALL';
           vpnGateSort = VpnGateSort.status;
           vpnGateFavoritesOnly = false;
+          vpnGateLocalProbeTarget = 30;
           _vpnGateDirectoryCache = null;
           _vpnGateDirectoryQuery = null;
           section = AppSection.home;
@@ -3495,6 +3502,21 @@ class AppController extends ChangeNotifier {
   Future<void> setVpnGateFavoritesOnly(bool value) async {
     vpnGateFavoritesOnly = value;
     await _preferences?.setBool('vpn_gate_favorites_only', value);
+  }
+
+  Future<void> setVpnGateLocalProbeTarget(int value) async {
+    vpnGateLocalProbeTarget = _normalizedVpnGateLocalProbeTarget(value);
+    await _preferences?.setInt(
+      'vpn_gate_local_probe_target',
+      vpnGateLocalProbeTarget,
+    );
+  }
+
+  static int _normalizedVpnGateLocalProbeTarget(Object? value) {
+    final parsed = value is int ? value : int.tryParse(value?.toString() ?? '');
+    if (parsed == null || parsed <= 0) return 30;
+    final clamped = parsed.clamp(10, 100).toInt();
+    return ((clamped ~/ 10) * 10).clamp(10, 100).toInt();
   }
 
   Object? _perAppSaveToken;

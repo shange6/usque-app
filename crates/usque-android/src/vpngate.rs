@@ -129,6 +129,8 @@ pub(crate) struct Request {
     pub cancel: bool,
     #[serde(default)]
     expected_source_epoch: String,
+    #[serde(default)]
+    local_probe_target: u32,
     #[serde(flatten)]
     query: ListQuery,
     #[serde(flatten)]
@@ -313,6 +315,7 @@ pub(crate) fn command(
                 path,
                 cache,
                 request.query.clone(),
+                normalize_local_probe_target(request.local_probe_target),
                 controller.downloader.clone(),
                 context,
             )?);
@@ -566,12 +569,14 @@ impl CatalogueHttp for OwnedHttp {
 }
 
 /// Starts an on-device tunnel test run in the VpnService process. Semantics
-/// match the desktop Engine: list order, eight concurrent probes, stop at
-/// fifty passes or five hundred tested, environment failures abort unmarked.
+/// match the desktop Engine: list order, eight concurrent probes, stop at the
+/// requested passes (10..=100 in steps of 10, default 30) or five hundred
+/// tested, environment failures abort unmarked.
 fn start_local_probe(
     path: &Path,
     cache: &Path,
     query: ListQuery,
+    target: usize,
     downloader: Arc<DirectoryDownloader>,
     context: FetchContext,
 ) -> Result<ProbeJob, String> {
@@ -595,7 +600,7 @@ fn start_local_probe(
     let job_passed = passed.clone();
     let (progress_tx, progress_rx) = tokio::sync::watch::channel(LocalProbeProgress {
         stage: "checking_warp".into(),
-        target: LOCAL_PROBE_TARGET,
+        target,
         ..Default::default()
     });
     let cache = cache.to_path_buf();
@@ -624,6 +629,7 @@ fn start_local_probe(
                         query,
                         downloader,
                         context,
+                        target,
                         progress_tx,
                         job_passed,
                         cancel,
@@ -654,6 +660,7 @@ async fn run_local_probe_job(
     query: ListQuery,
     downloader: Arc<DirectoryDownloader>,
     context: FetchContext,
+    target: usize,
     progress: tokio::sync::watch::Sender<LocalProbeProgress>,
     passed: Arc<Mutex<Vec<ServerSummary>>>,
     cancel: CancellationToken,
@@ -714,7 +721,7 @@ async fn run_local_probe_job(
             } else {
                 "failed".into()
             },
-            target: LOCAL_PROBE_TARGET,
+            target,
             total,
             error: (!cancel.is_cancelled()).then(|| stage.to_owned()),
             ..Default::default()
@@ -799,7 +806,7 @@ async fn run_local_probe_job(
     let run = run_local_probe(
         candidates,
         LOCAL_PROBE_CONCURRENCY,
-        LOCAL_PROBE_TARGET,
+        target,
         LOCAL_PROBE_MAX_TESTED,
         &cancel,
         &progress,

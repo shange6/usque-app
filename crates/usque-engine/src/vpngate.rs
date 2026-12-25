@@ -511,6 +511,7 @@ impl ControlService {
         if running.as_ref().is_some_and(|job| !job.task.is_finished()) {
             return Ok(());
         }
+        let target = normalize_local_probe_target(request.target);
         let profile = self
             .config
             .read()
@@ -574,7 +575,7 @@ impl ControlService {
         }
         let (progress_tx, progress_rx) = tokio::sync::watch::channel(LocalProbeProgress {
             stage: "checking_warp".into(),
-            target: LOCAL_PROBE_TARGET,
+            target,
             total: candidates.len(),
             ..Default::default()
         });
@@ -588,6 +589,7 @@ impl ControlService {
                 .run_local_probe_job(
                     profile,
                     candidates,
+                    target,
                     networks,
                     progress_tx,
                     job_passed,
@@ -612,6 +614,7 @@ impl ControlService {
         &self,
         profile: usque_core::Profile,
         candidates: Vec<ServerSummary>,
+        target: usize,
         networks: Option<(InternalNetwork, InternalNetwork)>,
         progress: tokio::sync::watch::Sender<LocalProbeProgress>,
         passed: Arc<std::sync::Mutex<Vec<ServerSummary>>>,
@@ -621,7 +624,7 @@ impl ControlService {
         let fail = |progress: &tokio::sync::watch::Sender<LocalProbeProgress>, stage: &str| {
             progress.send_replace(LocalProbeProgress {
                 stage: "failed".into(),
-                target: LOCAL_PROBE_TARGET,
+                target,
                 total,
                 error: Some(stage.into()),
                 ..Default::default()
@@ -672,7 +675,7 @@ impl ControlService {
                         if cancel.is_cancelled() {
                             progress.send_replace(LocalProbeProgress {
                                 stage: "cancelled".into(),
-                                target: LOCAL_PROBE_TARGET,
+                                target,
                                 total,
                                 ..Default::default()
                             });
@@ -700,7 +703,7 @@ impl ControlService {
             if cancel.is_cancelled() {
                 progress.send_replace(LocalProbeProgress {
                     stage: "cancelled".into(),
-                    target: LOCAL_PROBE_TARGET,
+                    target,
                     total,
                     ..Default::default()
                 });
@@ -728,7 +731,7 @@ impl ControlService {
         let run = run_local_probe(
             candidates,
             LOCAL_PROBE_CONCURRENCY,
-            LOCAL_PROBE_TARGET,
+            target,
             LOCAL_PROBE_MAX_TESTED,
             &cancel,
             &progress,
