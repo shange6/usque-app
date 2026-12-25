@@ -877,8 +877,11 @@ fn local_verified_only_lists_only_nodes_passed_on_this_device() {
     let pool = verified.servers[0].pool.as_ref().unwrap();
     assert_eq!(pool.vpn_status, VpnProbeStatus::Verified);
     assert_eq!(pool.vpn_https_ms, Some(1234));
-    // A changed configuration invalidates the local pass and hides the node.
+    // A local result bound to another configuration invalidates the pass.
     passed.config_sha256 = format!("{:064x}", 99);
+    store
+        .record_local_probe(&passed, &LocalProbeOutcome::verified(1234))
+        .unwrap();
     let verified = store
         .list(&ListQuery {
             local_verified_only: true,
